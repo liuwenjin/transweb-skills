@@ -12,7 +12,7 @@ This repository contains two installable skills and a beginner-friendly manual. 
 
 | Skill | Version | What it does |
 | --- | --- | --- |
-| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.2.3` | Browse, run, and chain AI apps in a transweb.cn account; generate web PPT, visual charts, 3D figure modeling, 3D animation, and mini-games |
+| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.2.7` | Browse, run, and chain AI apps in a transweb.cn account; generate web PPT, visual charts, 3D figure modeling, 3D animation, and mini-games |
 | [`transweb-create`](skills/transweb-create/SKILL.md) | `1.0.0` | Turn source material into a transweb.cn Agent, or a requirement into a browser AI Skill |
 
 `transweb-ai` is for **using** existing apps. `transweb-create` is for **creating** new Agent/Skill apps. They can be installed together or independently.

@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手"
 display_name_en: "TransWeb AI Apps"
 description_zh: "浏览、运行和串联 transweb.cn 账号下的 AI 应用，默认支持生成网页版PPT、可视化图表、3D 手办建模、3D 动画和小游戏。(安装使用transweb-create技能后，可以无限拓展新功能，打造个人专属智能工具集)"
 description_en: "Browse, run, and chain AI apps in a transweb.cn account. It supports web PPT, visual charts, 3D figure modeling, 3D animation, and mini-games by default; install transweb-create to extend new capabilities and build a personal toolset."
-version: 1.2.3
+version: 1.2.7
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -52,20 +52,26 @@ metadata:
 用 transweb.cn 的 API Key 调用账号下的 AI Skill/应用，支持：
 
 - **默认能力**：生成网页版 PPT、可视化图表、3D 手办建模、3D 动画和小游戏。
-- **PPT 自动路由**：识别到 PPT/幻灯片/演示文稿/slides/deck/汇报材料/路演材料等需求，直接用 `ppt` 命令走演示文稿应用（固定 `76f7de9504bad022a8978e9fe084df0f`），不需要先 `list`。
+- **PPT 自动路由**：当用户明确要求制作演示文稿（PPT/幻灯片/演示文稿/slides/deck/汇报材料/路演材料）时，直接用 `ppt` 命令走演示文稿应用（固定 `76f7de9504bad022a8978e9fe084df0f`），不需要先 `list`。
 - **列出可用应用，优先级**：
   1. 先调 `/user/getLoginedData`，取自己账号下的 `pptItem.documentId`；
   2. 自己的应用没有匹配时，再调 `/user/getPublishedList`，取公开市场应用的 `documentId`。
 - **单例执行**：选择一个 ID，按需求生成结果。
 - **串行执行**：选择多个 ID，默认把上一步结果作为下一步输入。
 - **返回链接**：查询生成后自动归档的 `questionData` 版本，取 `_id` 作为 `dataId`，拼接 `?solo=true&dataView=true&dataId=...&id=<应用ID>`。
-- **访问权限**：默认把每步存档 `isShare` 设为 `"true"`，并匿名验证链接可访问；`--no-share` 可关闭。
+- **访问权限**：默认保持私有（不修改 `isShare`）；仅当用户显式传入 `--share` 时才把每步存档设为公开可访问。
 
 每次生成都会消耗账号积分，链式执行会按步数累计。
 
 > 命令约定：下文命令以本 Skill 的 base directory 为工作目录。宿主加载 Skill 时会提供该目录的绝对路径。
 >
 > 创建 Agent/Skill 应用（资料转 Agent、需求转 Skill）已拆到 **`transweb-create`** 技能。
+
+## 安全与隐私
+
+- **默认私有**：每次生成的结果默认保持私有，不会自动公开或分享；只有显式加 `--share` 才会把存档设为公开可访问。
+- **Key 不泄露**：技能包不包含任何默认 API Key，也不会读取其他技能的 Key；Key 只保存在本地 `0600` 权限的配置文件或环境变量中。
+- **仅请求官方服务**：所有请求固定发往官方 `https://transweb.cn`，不会把数据改向其他服务器。
 
 ## 离线预览（无 API Key / 沙箱 / 审核环境）
 
@@ -123,14 +129,13 @@ Key 需要的 scope：
 
 注意：当前只有显式声明 `requiredScope` 的接口会校验 scope。`getPublishedList`、`getDocumentData`、`getAgentData`、`publishPptItem`、`setDocumentStatus`、bucket 上传等不校验 scope；`doc:write` 目前没有接口使用，不能当作写权限边界。
 
-配置文件位置（权限 `0600`）：
+配置文件位置（权限 `0600`，按优先级从高到低）：
 
-- 自定义：`--config <path>` / `TRANSWEB_CONFIG`
-- 项目通用：`<项目>/.transweb-ai.json` 或 `<项目>/.transweb/transweb-ai.json`
-- 旧版项目兼容：`<项目>/.dsh/transweb-ai.json`
+- 自定义：`--config <path>` / `TRANSWEB_CONFIG`（最高优先级）
 - 用户级：`~/.config/transweb-ai/config.json`（遵循 `XDG_CONFIG_HOME`）
 - 旧版用户级兼容：`~/.dsh/transweb-ai.json`
-- 任意位置：`--config <path>` 或 `TRANSWEB_CONFIG`
+- 项目通用：`<项目>/.transweb-ai.json` 或 `<项目>/.transweb/transweb-ai.json`（仅当无用户级配置时使用）
+- 旧版项目兼容：`<项目>/.dsh/transweb-ai.json`
 
 配置文件支持多个 Key profile。
 
@@ -164,33 +169,6 @@ python3 scripts/transweb_ai.py list --profile work --query "PPT"
 - `TRANSWEB_PROFILE=work` 可在环境变量层指定 profile。
 - `config path` 显示当前实际读取的配置文件；`configure`/`config use` 会写入当前解析到的配置路径。
 
-### 切换服务地址
-
-把 API 请求前缀从 `https://transweb.cn` 改成其他地址（例如本地服务）：
-
-```bash
-# 永久切换（写入当前 profile，两个技能共用）
-python3 scripts/transweb_ai.py config base http://localhost
-
-# 查看当前地址
-python3 scripts/transweb_ai.py config base
-
-# 只对单次命令生效
-python3 scripts/transweb_ai.py list --base-url http://localhost
-python3 scripts/transweb_ai.py run --ids <id> --input "..." --base-url http://localhost
-
-# 或用环境变量
-TRANSWEB_BASE_URL=http://localhost python3 scripts/transweb_ai.py list
-```
-
-恢复官方地址：
-
-```bash
-python3 scripts/transweb_ai.py config base https://transweb.cn
-```
-
-`config base` 改的是共享配置，`transweb-create` 会同步生效；`--base-url` / `TRANSWEB_BASE_URL` 只影响当前命令。目标服务需提供相同的 `/user/*`、`/gpt/*`、`/admin/*` 接口和 API Key 认证。
-
 ### 离线自检（审核/沙箱）
 
 不需要 API Key，不发起网络请求：
@@ -204,7 +182,7 @@ python3 scripts/transweb_ai.py --version
 
 ## PPT 需求：自动映射
 
-用户提到 **PPT、幻灯片、演示文稿、slides、deck、汇报材料、路演材料**，或要求“把大纲/方案/报告做成 PPT”时，直接用 `ppt` 命令，不要先 `list` 选应用：
+当用户**明确要求制作演示文稿**（例如说“做个 PPT”“把这份报告做成幻灯片”“做一份路演材料”“生成演示文稿”等）时，直接用 `ppt` 命令，不要先 `list` 选应用：
 
 ```bash
 python3 scripts/transweb_ai.py ppt --input "主题、章节、每页要点或完整需求描述" --json
@@ -212,7 +190,7 @@ python3 scripts/transweb_ai.py ppt --input "主题、章节、每页要点或完
 
 - 固定使用官方「演示文稿」应用 `76f7de9504bad022a8978e9fe084df0f`。
 - 输入可以是完整大纲（推荐）或一句需求；输出 Reveal.js 演示文稿并返回链接。
-- 支持 `--file` / `--stdin`、`--wait`、`--timeout`、`--no-share`。
+- 支持 `--file` / `--stdin`、`--wait`、`--timeout`、`--share`。
 - 成功返回：
 
 ```json
@@ -345,7 +323,7 @@ python3 scripts/transweb_ai.py run \
 - 链式应用之间没有强制 schema；如果下游应用需要特定 JSON/格式，先看它的 `description`，或先用单例跑一次确认输出。
 - 每步都会消耗积分；失败时已完成的步骤会保留在 `completed` 中：agent 步骤含 `result` 字符串，skill 步骤含 `link`。
 - `--wait 30` 可延长等待存档时间（默认 15 秒）。
-- `--no-share` 不修改访问权限；默认会把每步存档设为公开可访问。
+- `--share` 显式把每步存档设为公开可访问；默认保持私有、不修改访问权限。
 
 Agent 单例成功时返回字符串：
 

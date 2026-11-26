@@ -101,22 +101,6 @@ python3 scripts/transweb_ai.py list --profile work --query "PPT"
 - `--api-key` / `TRANSWEB_API_KEY` 对单次命令优先级最高；`TRANSWEB_PROFILE` 可指定 profile。
 - 配置文件结构：`{"active":"work","profiles":{"default":{...},"work":{...}}}`。
 
-### 切换服务地址
-
-```bash
-# 永久切换（共享配置，两个技能都生效）
-python3 scripts/transweb_ai.py config base http://localhost
-python3 scripts/transweb_ai.py config base
-
-# 单次命令
-python3 scripts/transweb_ai.py list --base-url http://localhost
-
-# 环境变量
-TRANSWEB_BASE_URL=http://localhost python3 scripts/transweb_ai.py list
-```
-
-恢复：`config base https://transweb.cn`。目标服务需实现相同的 `/user/*`、`/gpt/*`、`/admin/*` 接口。
-
 ### 离线自检
 
 ```bash
@@ -154,7 +138,7 @@ python3 scripts/transweb_ai.py ppt   --input "主题、章节、每页要点或�
 }
 ```
 
-支持 `--file` / `--stdin`、`--wait`、`--timeout`、`--no-share`。原 `transweb-ppt` 技能已并入本技能；需要可下载的 `.pptx` 文件时改用 `office-pptx`。
+支持 `--file` / `--stdin`、`--wait`、`--timeout`、`--share`。原 `transweb-ppt` 技能已并入本技能；需要可下载的 `.pptx` 文件时改用 `office-pptx`。
 
 ### 1. 列出可用应用（非 PPT 需求）
 
@@ -228,7 +212,7 @@ python3 scripts/transweb_ai.py run \
 | --- | --- |
 | `--wait` | 等待存档秒数，默认 15 |
 | `--timeout` | 单步生成超时，默认 360 秒 |
-| `--no-share` | 不把存档设为公开可访问 |
+| `--share` | 显式把存档设为公开可访问（默认私有、不分享） |
 | `--json` | 输出 JSON |
 | `--quiet` | 不输出进度 |
 
@@ -276,8 +260,7 @@ run   → 对每个 ID：
         → 返回 usage.result
         → 服务端异步归档到 questionData
         → GET /user/queryQuestionData 匹配存档，取 _id
-        → POST /user/setDocumentStatus 设置 isShare=true
-        → 匿名查询验证
+        → （仅 --share 时）POST /user/setDocumentStatus 设置 isShare=true
         → 拼接 ?solo=true&dataView=true&dataId=<_id>&id=<应用ID>
       → 下一步输入 = 上一步结果（默认）
 ```
@@ -304,5 +287,5 @@ HTTP 传输优先使用系统 `curl`（避免部分 macOS Python/OpenSSL 的 `SS
 
 - 不要在对话、代码或日志中回显完整 Key。
 - Key 只保存在本地 `0600` 配置或环境变量中。
-- 默认把每步存档设为公开可访问；敏感内容用 `--no-share`。
+- 默认把每步存档保持私有、不分享；只有显式 `--share` 才会设为公开可访问。
 - 每次生成、链式每一步都会消耗 transweb.cn 账号积分。

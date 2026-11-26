@@ -1,5 +1,12 @@
 # Changelog
 
+## transweb-ai 1.2.7
+
+- Security hardening after registry review: generated documents stay private by default, `--share` is now an explicit opt-in (was `--no-share`).
+- Config lookup prioritises the user-level file so an untrusted project directory cannot redirect the API key or endpoint.
+- Removed the "只做到80%的准确率" instruction from generated prompts (it lowered output quality).
+- Added `skill-card.md` for registry security review.
+
 ## transweb-ai 1.2.3
 
 - Based on the `1.2.2-wb` package.
