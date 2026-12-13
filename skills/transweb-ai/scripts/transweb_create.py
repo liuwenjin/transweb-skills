@@ -3191,7 +3191,8 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--model", help="覆盖模型")
 
     parser = argparse.ArgumentParser(
-        prog="transweb_create.py",
+        # 由 transweb_ai.py 委派时显示真实入口名，单独运行时仍显示本脚本名
+        prog=Path(sys.argv[0]).name or "transweb_create.py",
         description="把资料/需求创建为 transweb.cn Agent 或浏览器 AI Skill，返回链接。",
     )
     parser.add_argument("--version", action="version", version="%(prog)s " + SKILL_VERSION)
