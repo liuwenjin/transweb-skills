@@ -1,6 +1,6 @@
 ## Description:
 
-Browse, run, and chain AI apps in a transweb.cn account to create web presentations, charts, 3D content, and mini-games using an API key.
+Use a transweb.cn API key to browse, run, and chain the AI apps in the account (web presentations, charts, 3D content, mini-games), or to turn source material / a requirement into a new Agent or Skill app and return its link.
 
 This skill is ready for commercial/non-commercial use.
 
@@ -14,7 +14,7 @@ ISC
 
 ## Use Case:
 
-External users use their own transweb.cn API key to discover, run, and chain AI apps; each generation consumes account credits and can produce a result link.
+External users use their own transweb.cn API key either to discover, run, and chain existing AI apps, or to create new Agent/Skill apps from documents and requirements; each run or creation consumes account credits and can produce a result link.
 
 ### Deployment Geography for Use:
 

@@ -17,8 +17,7 @@ The beginner manual focuses on:
 
 - [Quick start](quickstart.md)
 - [Digital-labor knowledge base](knowledge-base.md)
-- [transweb-ai API reference](../skills/transweb-ai/references/api.md)
-- [transweb-create API reference](../skills/transweb-create/references/api.md)
+- [transweb-ai API reference](../skills/transweb-ai/references/api.md) (covers listing, running, chaining, PPT, and creation)
 
 ## Notes
 

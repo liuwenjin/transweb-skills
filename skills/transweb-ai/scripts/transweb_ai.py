@@ -51,7 +51,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.2.7"
+SKILL_VERSION = "1.3.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -3396,7 +3396,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
         checks.append({"name": name, "ok": bool(ok), "detail": detail, "required": required})
 
     add("python", sys.version_info >= (3, 9), sys.version.split()[0])
-    for rel in ("SKILL.md", "README.md", "references/api.md", "scripts/transweb_ai.py", "tests/test_cli.py"):
+    for rel in ("SKILL.md", "README.md", "references/api.md", "scripts/transweb_ai.py", "scripts/transweb_create.py", "tests/test_cli.py"):
         path = root / rel
         add("file:" + rel, path.exists(), str(path) if path.exists() else "missing")
 
@@ -3503,7 +3503,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="transweb_ai.py",
-        description="列出并执行 transweb.cn 账号下的 AI 应用：Agent 输出字符串，Skill 输出链接。",
+        description="transweb.cn 账号里的 AI 应用：列出 / 执行 / 串联 / 生成 PPT，也能把资料或需求做成新的 Agent / Skill 应用。",
+        epilog=(
+            "创建类命令（同一入口，由同目录 transweb_create.py 实现）：\n"
+            "  agent --file material.md --json   资料 → Agent 应用\n"
+            "  skill --input \"需求描述\" --json   需求 → AI Skill 应用\n"
+            "按用户意图二选一：调用已有应用用 list / run / ppt，创建新应用用 agent / skill。"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version="%(prog)s " + SKILL_VERSION)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -3611,7 +3618,49 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+CREATE_COMMANDS = ("agent", "skill")
+
+
+def _delegate_create(argv: List[str]) -> int:
+    """把 agent / skill 子命令交给同目录的 transweb_create.py 实现（同一个技能入口）。"""
+    import importlib.util
+
+    target = Path(__file__).with_name("transweb_create.py")
+    if not target.exists():
+        raise SkillError(
+            f"缺少创建模块：{target}",
+            hint="重新安装技能包，或确认 scripts/transweb_create.py 与 transweb_ai.py 在同一目录。",
+            code="missing_module",
+            exit_code=EXIT_CONFIG,
+        )
+    spec = importlib.util.spec_from_file_location("transweb_create", target)
+    if spec is None or spec.loader is None:
+        raise SkillError("无法加载创建模块", code="missing_module", exit_code=EXIT_CONFIG)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["transweb_create"] = module
+    spec.loader.exec_module(module)
+    return module.main(argv)
+
+
 def main(argv: Optional[list] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in CREATE_COMMANDS:
+        try:
+            return _delegate_create(argv)
+        except SkillError as exc:
+            if "--json" in argv:
+                print(
+                    json.dumps(
+                        {"ok": False, "error": exc.message, "hint": exc.hint, "code": exc.code},
+                        ensure_ascii=False,
+                    )
+                )
+            else:
+                eprint(f"❌ {exc.message}")
+                if exc.hint:
+                    eprint(f"   {exc.hint}")
+            return exc.exit_code
+
     parser = build_parser()
     args = parser.parse_args(argv)
     json_mode = bool(getattr(args, "json", False))

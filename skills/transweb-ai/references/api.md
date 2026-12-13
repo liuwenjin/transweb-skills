@@ -1,6 +1,6 @@
 # transweb.cn 通用 AI Skill 接口参考
 
-本文件记录 `transweb-ai` 使用/运行应用与 PPT 的接口。创建 Agent/Skill 应用的接口见 `transweb-create/references/api.md`。实现来源：
+本文件记录 `transweb-create` 实际使用的接口（含共享平台接口）。实现来源：
 
 - `interface/test.js`：`getLoginedData`、`queryQuestionData`、`setDocumentStatus`、`getUserData`
 - `interface/gpt.js`：`aiGatewayRequest`、`_aiRequestConfirm`、`recordRequestItem`
@@ -345,7 +345,207 @@ POST /gpt/aiGatewayRequest {documentId: PPT_APP_ID, context: 大纲/需求}
 
 如果 `usage.result` 不是 JSON，或缺少非空 `slides`，`ppt` 会报 `invalid_output`；不会把无效内容当 PPT 存档。`transweb-ai` 不读取其他技能的 Key，必须显式配置自己的 API Key。
 
-## 9. documentType：agent / skill
+## 9. 资料转 Agent / 需求转 Skill
+
+这两个功能不是单一后端接口，而是「AI 生成 prompt + 模板代码 + 上传文档 + 创建 pptItem」的组合。
+
+### 9.0 先取发布配置与模板
+
+```http
+GET /admin/getAppConfig?callback=cb
+```
+
+返回是 JSONP：`typeof cb === 'function' && cb({...});`，去掉回调后解析 JSON，取：
+
+```json
+{
+  "publishInfo": {
+    "folderName": "4140329349",
+    "appName": "appGenerator",
+    "user": "创博",
+    "avatar": "https://transweb.cn/webApps/document/logo.png"
+  }
+}
+```
+
+- `publishInfo.folderName`：作为下一步 `getAgentData` 的 `agent` 参数。
+- `publishInfo.appName`：模板发布者的默认应用名（通常是 `appGenerator`）。**创建时不再用它选 Agent 模板**；Agent 固定选 `agentGenerator`，Skill 固定选 `appGenerator`。
+
+```http
+GET /user/getAgentData?agent=<publishInfo.folderName>&lang=zh
+```
+
+响应的 `data.agentList_zh` 是一个 JSON **字符串**，解析后通常是模板数组；数组元素可能是对象，也可能是 JSON 字符串。逐个解析后，用：
+
+```text
+item.name === targetTemplateName
+```
+
+其中：
+
+- Agent：`targetTemplateName = "agentGenerator"`
+- Skill：`targetTemplateName = "appGenerator"`
+
+精确选中模板。选中的模板包含 `meta`、`contentApp`、`appPrompts`、`startApp` 等字段；skill 会：
+
+- 使用模板的 `meta.label` 作为 `appLabel`；
+- 使用 `publishInfo.user` / `folderName` / `avatar` 作为 `appOwner` / `appAgent` / `avatar`；
+- 把选中模板作为文档包装里的 `app`，并写入 `app.publishInfo = publishInfo`。
+
+找不到 `appName` 对应模板时会报 `agentList_zh 中找不到 ...`，不会静默换模板。
+
+### 9.0.1 取当前 API Key 所有者名称
+
+```http
+GET /user/getAgentData?agent=<当前账号 folderName>&lang=zh
+```
+
+`data.name_zh` 即 API Key 所有者的显示名称（例如 `刘文津`）；`data.account` 是登录账号（例如 `liuwenjin`）。创建 Agent/Skill 应用时把它写入 `pptItem.creator`；appEditor 的“创作者”字段读取该值。
+
+### 9.1 Agent 生成应用
+
+| 用途 | 应用 ID |
+| --- | --- |
+| 知识压缩 `knowledgeApp` | `a973392a7f997cf42cf5b9a760e7fb3f` |
+| 人设生成 `characterProfile` | `12a7e2f81834ac69c7bda11219570c26` |
+
+```text
+POST /gpt/aiGatewayRequest {documentId: knowledgeApp, context: 资料}
+→ 知识 JSON
+
+POST /gpt/aiGatewayRequest {documentId: characterProfile, context: 知识 JSON}
+→ roleProfile {name, identity, soulMd, ...}
+
+prompt = roleProfile.soulMd + ASD-STE100 约束
+```
+
+模板：`GET /transweb/agentTemplate.vue`，替换 `title`、`subtitle`、`documentId`。
+
+### 9.2 Skill 生成应用（对齐 createAigcApp）
+
+四步工作流（应用 ID）：
+
+| 步骤 | 应用 ID |
+| --- | --- |
+| 需求分析 `aigcAppFlow.requirement` | `d9337acc3fb525b3d2583ca18440fda0` |
+| 质量约束 `contentQuality` | `e8ebeb2cc5c46549c3d30222afc2dd07` |
+| 模板生成 `pageTemplate` | `91658778302410101ec9b8fc3c2ad41c` |
+| 模板润色 `improveTemplate` | `dc6286ffb169f8b8f156ab5f87e9bf8d` |
+
+调用顺序：
+
+```text
+step0 = requirement(用户需求) → json0
+step1 = contentQuality({"需求分析": step0 原文}) → json1
+step2 = pageTemplate(json0.example) → 原始 HTML
+step3 = improveTemplate({"模板生成": step2, "质量约束": step1}) → json3 {html, css}
+```
+
+然后用：
+
+- `json0.title/introduce/description/type/category/grades/tags/icon`
+- `json1.role/constraints/requirements/input/icon/inputExamples`
+- `json0.struct/example`
+- `json3.html/css`
+
+生成：
+
+1. system prompt（与 `createAigcApp` 相同的 JSON Output Enforcement / Constraints / Requirements / Schema / Example 结构）；
+2. 自定义 Vue SFC：`<template>` 内嵌 `json3.html`，`accountData = json0.example`，`<style>` 内嵌 `json3.css`；
+3. 通过 `WebTool.stringToDataURL` 等价的 data URL 写入 `appTemplate.vue` 的 `{{ content }}`；
+4. 替换 `title`、`introduce`、`defaultTemplate`（URI 编码后的 prompt）、`inputPlaceholder`（`json1.input`）、`icon`、`exampleList`（`json1.inputExamples`）、`documentId`。
+
+模板：`GET /transweb/appTemplate.vue`。
+
+### 9.3 上传应用代码（需要登录态 cookie）
+
+```http
+PUT /bucket/personal/{folderName}/document/{documentId}
+Content-Type: multipart/form-data
+file=@document.txt
+```
+
+注意：
+
+- bucket 中间件在 API Key 自动登录中间件之前执行，**只有 API Key 头不够**。
+- 先调用任意 `/user/*` 接口，让服务端返回 `connect.sid` 会话 cookie；后续 bucket 请求带上 cookie + API Key 头即可通过。
+- skill 用临时 cookie jar 自动完成这一步。
+- 文件内容是 JS 包装：
+
+```js
+transweb_<documentId>({
+  "content": [{
+    "content": {
+      "title": "...",
+      "description": "...",
+      "code": "<URI-encoded Vue SFC>"
+    }
+  }],
+  "app": {"name":"agentGenerator | appGenerator","publishInfo":{...},"meta":{"label":"Agent | Skill"}},
+  "documentMeta": {"documentId":"...","folderName":"...","title":"...","description":"..."}
+});
+```
+
+**关键：所有字符串值必须像 `WebTool.objectToString(e, true)` 一样做 JavaScript `escape()`**，例如 `)` → `%29`、`(` → `%28`、空格 → `%20`、中文 → `%uXXXX`。原因：
+
+```js
+// getDocumentApp / getAgentCode 使用：
+WebTool.extractContentInBrackets(str) // 实际是 /\(([^)]*)\)/
+```
+
+如果 JSON 字符串里出现字面量 `)`，正则会提前截断，`eval` 失败，表现为“数据无法解析成 JS 对象”。当前 skill 的 `_build_wrapper` 会递归 escape 所有字符串，并在写文件前断言包装内没有字面量 `)`。
+
+### 9.4 创建 pptItem
+
+```http
+POST /user/publishPptItem
+```
+
+关键字段：
+
+```json
+{
+  "id": "<documentId>",
+  "document": "/bucket/personal/<folderName>/document/<documentId>",
+  "name": "标题",
+  "title": "标题",
+  "description": "描述",
+  "introduce": "描述",
+  "prompt": "Agent/Skill 的 system prompt",
+  "appName": "agentGenerator | appGenerator",
+  "appLabel": "Agent | Skill",
+  "appAgent": "4140329349",
+  "appOwner": "创博",
+  "folderName": "<folderName>",
+  "creator": "<当前 API Key 所有者 name_zh>",
+  "documentType": "agent | skill",
+  "rootFlag": 1,
+  "root": "",
+  "rootAccount": "<folderName>",
+  "table": "pptItem",
+  "apiName": "深度求索",
+  "model": "deepseek-v4-flash"
+}
+```
+
+默认保持私有：
+
+```http
+POST /user/setDocumentStatus
+{"table":"pptItem","cKey":"documentId","documentId":"<id>","key":"publishStatus","value":"false"}
+```
+
+只有显式 `--publish` 时才写 `"true"` 进入公开市场。`publishStatus` 为 `false` 时，直接链接 `agent.html?id=...` / `skill.html?id=...` 仍可打开，但不会出现在 `getPublishedList`。
+
+### 9.5 链接
+
+```text
+Agent: https://transweb.cn/agent.html?id=<documentId>
+Skill: https://transweb.cn/skill.html?id=<documentId>
+```
+
+## 10. documentType：创建出来的应用，run 时怎么解释
+：agent / skill
 
 `run` 执行前调用：
 

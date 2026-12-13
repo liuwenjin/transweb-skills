@@ -2,28 +2,37 @@
 
 **Open-source Agent Skills for [transweb.cn](https://transweb.cn/) — use and create browser-native AI workers.**
 
-This repository contains two installable skills and a beginner-friendly manual. They work with any client that supports the `SKILL.md` convention, including Claude Code, OpenClaw, DSH, Codex, Cursor, and other Agent Skills-compatible tools.
+This repository contains one installable skill, `transweb-ai`, and a beginner-friendly manual. It works with any client that supports the `SKILL.md` convention, including Claude Code, OpenClaw, DSH, Codex, Cursor, and other Agent Skills-compatible tools.
 
 [中文使用说明书](docs/transweb-ai-manual.html) · [PDF](docs/transweb-ai-manual.pdf) · [Quick start](docs/quickstart.md)
 
 ---
 
-## Skills
+## Skill
 
 | Skill | Version | What it does |
 | --- | --- | --- |
-| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.2.7` | Browse, run, and chain AI apps in a transweb.cn account; generate web PPT, visual charts, 3D figure modeling, 3D animation, and mini-games |
-| [`transweb-create`](skills/transweb-create/SKILL.md) | `1.0.0` | Turn source material into a transweb.cn Agent, or a requirement into a browser AI Skill |
+| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.3.0` | One skill, two branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link |
 
-`transweb-ai` is for **using** existing apps. `transweb-create` is for **creating** new Agent/Skill apps. They can be installed together or independently.
+`transweb-create` was merged into `transweb-ai` in 1.3.0: the skill decides by intent whether to **call** an existing app or **create** a new one. There is only one install and one API-key config.
+
+### Intent routing
+
+| The user is asking for | Branch | Command |
+| --- | --- | --- |
+| “Use my app / chain these skills / make a deck / chart / 3D / mini-game” | call | `list` → `run`; decks go straight to `ppt` |
+| “Turn these docs into an Agent / create a skill from this requirement / give me a link” | create | `agent` / `skill` |
+| “Create it, then use it” | create → call | `skill`/`agent` → `run --ids <id>` |
+
+When the intent is ambiguous, the skill runs `list --query "<keywords>"` first: a match means *call*, no match means *ask before creating* (creation spends more credits).
 
 ## Features
 
 - **Browser-native**: no client install for the generated apps; every result is a web link.
 - **Agent / Skill aware**: `run` reads `documentType` and returns a string for Agent apps or a result link for Skill apps.
 - **PPT routing**: requests for slides/decks go directly to the official presentation app.
-- **Offline preview**: `demo` and `--dry-run` let you inspect workflows without an API key, network, or credits.
-- **Private by default**: creating an app does not publish it globally; opt in with `--publish`.
+- **Offline preview**: `demo` and `--dry-run` let you inspect call-side workflows without an API key, network, or credits.
+- **Private by default**: generated results stay private (`--share` opts in); created apps are not published (`--publish` opts in).
 - **Creator identity**: new apps store the API-key owner's display name as `creator`.
 - **Bilingual metadata**: `display_name`, `display_name_en`, `description_zh`, `description_en` are present for marketplaces.
 - **No bundled secrets**: this repository contains no default API key.
@@ -34,30 +43,27 @@ This repository contains two installable skills and a beginner-friendly manual. 
 
 ```bash
 npx skills add liuwenjin/transweb-skills --skill transweb-ai
-npx skills add liuwenjin/transweb-skills --skill transweb-create
 ```
 
 ### ClawHub / OpenClaw
 
 ```bash
 clawhub install transweb-ai
-clawhub install transweb-create
 ```
 
 ### Manual
 
-Copy the skill folders into the skills directory used by your client:
+Copy the skill folder into the skills directory used by your client:
 
 ```text
 <client-skills>/transweb-ai/
-<client-skills>/transweb-create/
 ```
 
 The folder must contain `SKILL.md` at its root. Do not add an extra wrapper directory when packaging a skill.
 
 ## Configuration
 
-Both skills share the same API-key configuration.
+One API-key config serves both branches.
 
 ### 1. Get an API key
 
@@ -66,7 +72,7 @@ Both skills share the same API-key configuration.
 3. Enter a name, click **Add**, and copy the key immediately.
 4. The full key (`ak_live_...`) is shown **only once**.
 
-The web UI creates a key with `doc:read` + `ai:chat` by default. It may not include `account:read`; `whoami` can therefore warn about a missing scope, which does not block listing apps, running skills, or generating PPT.
+The web UI creates a key with `doc:read` + `ai:chat` by default. It may not include `account:read`; `whoami` can therefore warn about a missing scope, which does not block listing apps, running skills, generating PPT, or creating apps.
 
 ### 2. Configure locally
 
@@ -86,11 +92,10 @@ python3 scripts/transweb_ai.py list --limit 5
 Config lookup order:
 
 1. `--config <path>` / `TRANSWEB_CONFIG`
-2. `<project>/.transweb-ai.json`
-3. `<project>/.transweb/transweb-ai.json`
-4. `<project>/.dsh/transweb-ai.json` (legacy)
-5. `~/.config/transweb-ai/config.json`
-6. `~/.dsh/transweb-ai.json` (legacy)
+2. `~/.config/transweb-ai/config.json` (user level, most trusted)
+3. `~/.dsh/transweb-ai.json` (legacy)
+4. `<project>/.transweb-ai.json` / `<project>/.transweb/transweb-ai.json` (fallback only)
+5. `<project>/.dsh/transweb-ai.json` (legacy)
 
 The file is written with `0600` permissions. Never commit it.
 
@@ -101,9 +106,11 @@ python3 scripts/transweb_ai.py selftest --json
 python3 scripts/transweb_ai.py demo --json
 ```
 
-`selftest` checks the package, frontmatter, dependencies, and key leakage without network access. `demo` previews a workflow without calling the API.
+`selftest` checks the package, frontmatter, dependencies, and key leakage without network access. `demo` previews the call-side workflow without calling the API.
 
 ## Usage
+
+### Call existing apps
 
 ```bash
 # List account apps
@@ -127,13 +134,13 @@ python3 scripts/transweb_ai.py ppt --input "quarterly review" --dry-run --json
 ### Create an Agent or Skill
 
 ```bash
-cd skills/transweb-create
+cd skills/transweb-ai
 
-python3 scripts/transweb_create.py agent --file material.md --json
-python3 scripts/transweb_create.py skill --input "turn three paragraphs into one conclusion" --json
+python3 scripts/transweb_ai.py agent --file material.md --json
+python3 scripts/transweb_ai.py skill --input "turn three paragraphs into one conclusion" --json
 ```
 
-New apps are **private by default** (`publishStatus=false`). Add `--publish` only when global visibility is intended.
+The two create commands are handled by `scripts/transweb_create.py` behind the same entry point, so one install covers both. New apps are **private by default** (`publishStatus=false`). Add `--publish` only when global visibility is intended.
 
 ## Documentation
 
@@ -148,7 +155,7 @@ The beginner manual is designed for A4 printing and avoids terminal commands: it
 
 - No API key is bundled. Do not add one to this repository, issues, screenshots, or logs.
 - Keep the local config at `0600`; use `configure --api-key-stdin` instead of shell history.
-- Generated links may be publicly accessible; check content before sharing.
+- Generated links stay private by default; `--share` makes a result archive publicly readable.
 - `publishStatus=false` hides an app from the public marketplace but is not an absolute confidentiality boundary.
 - See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
@@ -158,9 +165,8 @@ Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING
 
 ```bash
 python3 -m unittest discover -s skills/transweb-ai/tests -v
-python3 -m unittest discover -s skills/transweb-create/tests -v
 python3 skills/transweb-ai/scripts/transweb_ai.py selftest --json
-python3 skills/transweb-create/scripts/transweb_create.py selftest --json
+python3 skills/transweb-ai/scripts/transweb_create.py selftest --json
 ```
 
 ## License

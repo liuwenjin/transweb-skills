@@ -3,7 +3,7 @@
 ## Requirements
 
 - Python 3.9+
-- `curl` (recommended; required by `transweb-create` uploads)
+- `curl` (recommended; required by app-creation uploads)
 - A transweb.cn API key with `doc:read` + `ai:chat`
 
 ## 1. Configure
@@ -73,11 +73,13 @@ python3 scripts/transweb_ai.py config base https://transweb.cn
 ## 7. Create an Agent or Skill
 
 ```bash
-cd skills/transweb-create
+cd skills/transweb-ai
 
-python3 scripts/transweb_create.py agent --file material.md --json
-python3 scripts/transweb_create.py skill --input "requirement" --json
+python3 scripts/transweb_ai.py agent --file material.md --json
+python3 scripts/transweb_ai.py skill --input "requirement" --json
 ```
+
+The skill picks the branch by intent: call an existing app (`list` / `run` / `ppt`) or create a new one (`agent` / `skill`).
 
 Creation is private by default. Add `--publish` only when global visibility is intended.
 
@@ -85,9 +87,8 @@ Creation is private by default. Add `--publish` only when global visibility is i
 
 ```bash
 python3 -m unittest discover -s skills/transweb-ai/tests -v
-python3 -m unittest discover -s skills/transweb-create/tests -v
 python3 skills/transweb-ai/scripts/transweb_ai.py selftest --json
-python3 skills/transweb-create/scripts/transweb_create.py selftest --json
+python3 skills/transweb-ai/scripts/transweb_create.py selftest --json
 ```
 
 ## Config locations

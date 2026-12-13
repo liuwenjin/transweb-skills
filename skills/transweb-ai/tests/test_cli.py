@@ -24,7 +24,8 @@ class CliTests(unittest.TestCase):
         result = run("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("selftest", result.stdout)
-        self.assertNotIn("agent", result.stdout)
+        self.assertIn("agent", result.stdout)
+        self.assertIn("skill", result.stdout)
 
     def test_selftest_json(self):
         result = run("selftest", "--json")
@@ -36,7 +37,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.2.7", result.stdout)
+        self.assertIn("1.3.0", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -93,6 +94,34 @@ class CliTests(unittest.TestCase):
         self.assertIn("offline-preview", names)
         self.assertIn("version-match", names)
         self.assertIn("frontmatter:author", names)
+
+    def test_create_agent_help_via_unified_entry(self):
+        result = run("agent", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--file", result.stdout)
+        self.assertIn("--publish", result.stdout)
+
+    def test_create_skill_help_via_unified_entry(self):
+        result = run("skill", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--stdin", result.stdout)
+
+    def test_create_skill_requires_source(self):
+        result = run("skill")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("required", result.stderr)
+
+    def test_create_module_version_matches(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "transweb_create.py"), "--version"],
+            cwd=str(ROOT),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1.3.0", result.stdout)
 
 
 if __name__ == "__main__":

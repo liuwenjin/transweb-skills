@@ -554,7 +554,7 @@ python3 scripts/transweb_ai.py config use work
 - 全局：`~/.dsh/transweb-ai.json`
 - 其他平台：`~/.config/transweb-ai/config.json`
 
-`transweb-ai` 与 `transweb-create` 共用同一份配置。
+`transweb-ai` 的调用与创建分支共用同一份配置。
 
 ### 5.4 切换服务地址
 
@@ -1601,7 +1601,7 @@ python3 scripts/transweb_ai.py run --ids <id1>,<id2> --input "需求" --json
 python3 scripts/transweb_ai.py ppt --input "做一个年度汇报 PPT" --json
 ```
 
-### 19.2 创建技能 `transweb-create`
+### 19.2 创建分支：`transweb_ai.py agent` / `skill`
 
 ```bash
 python3 scripts/transweb_create.py configure --verify
@@ -1635,7 +1635,7 @@ POST /user/deleteDocumentData
 ### 20.1 本文档适用版本
 
 - `transweb-ai` 1.2.0
-- `transweb-create` 1.0.0
+- `transweb-ai` 1.3.0（含创建分支）
 - 平台接口以实际部署为准
 
 ### 20.2 维护建议
@@ -1648,7 +1648,7 @@ POST /user/deleteDocumentData
 
 ### 20.3 如何使用本知识库
 
-- **创建知识型 Agent**：将本文作为资料，运行 `transweb-create agent --file`；
+- **创建知识型 Agent**：将本文作为资料，运行 `transweb_ai.py agent --file`；
 - **创建 Skill**：优先使用第 4、7、8、12 章作为结构与约束参考；
 - **培训/运营**：使用第 1、2、15、16 章；
 - **排障**：直接检索第 13、17 章；

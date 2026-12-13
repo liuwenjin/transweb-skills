@@ -1,18 +1,22 @@
 # transweb-ai
 
-一个跨客户端的 Agent Skill：用 **transweb.cn 自己的 API Key** 调用账号下的任意 AI Skill/应用。适用于任何支持 `SKILL.md` 的 Agent Skills 客户端。
+一个跨客户端的 Agent Skill：用 **transweb.cn 自己的 API Key** 调用账号下的 AI 应用，**也能把资料或需求做成新的 Agent / Skill 应用**。适用于任何支持 `SKILL.md` 的 Agent Skills 客户端。
 
-默认支持生成**网页版 PPT、可视化图表、3D 手办建模、3D 动画和小游戏**；安装 `transweb-create` 后可无限拓展新功能，打造个人专属智能工具集。
+一个技能，两条分支，按语义自动分流：
 
-- 识别到做 PPT/幻灯片/演示文稿的需求，自动走 `ppt` 命令（固定官方演示文稿应用）
-- 默认覆盖网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏等生成场景
-- 其他需求优先通过 `/user/getLoginedData` 列出自己账号下的可用应用 ID（`pptItem.documentId`）
-- 自己的应用没有匹配时，自动回退 `/user/getPublishedList`（公开市场）的 ID
-- 按需求选择一个或多个 ID
-- 单例执行，或按顺序链式执行（上一步输出作为下一步输入）
-- 每步自动查询文档存档、设置可访问权限，返回 `?solo=true&dataView=true&dataId=...` 链接
+| 用户诉求 | 分支 | 命令 |
+| --- | --- | --- |
+| 用已有应用干活（PPT / 图表 / 3D / 小游戏 / 串联技能） | 调用 | `list` → `run`；做 PPT 直接 `ppt` |
+| 把资料或需求变成新应用（要一个可打开的链接） | 创建 | `agent` / `skill` |
 
-> 创建 Agent/Skill 应用（资料转 Agent、需求转 Skill）已拆到独立技能 **`transweb-create`**；本技能只负责使用已有应用和生成 PPT。
+创建完可以立刻回到调用分支：`skill --json` 拿到 `id`，`run --ids <id>` 就能跑。
+
+## 意图路由（给 Agent 的硬规则）
+
+- “用我的… / 账号里 / 现成的 / 调用 / 串起来” → 调用已有应用。
+- “把这些资料做成… / 把文档变成… / 根据需求生成一个… / 创建一个… / 给我链接” → 创建新应用。
+- “帮我做一份 PPT” → 调用（`ppt`，固定官方演示文稿应用）；“做一个能生成 PPT 的应用” → 创建（`skill`）。
+- 线索不足时先 `list --query "<关键词>"`，命中就用，没命中再问一句“调用现成还是按需求创建”。
 
 ## 安装
 
@@ -24,55 +28,46 @@ OpenClaw:      ~/.openclaw/skills/transweb-ai/
 其他客户端:    <客户端 skills 目录>/transweb-ai/
 ```
 
-只要客户端支持 `SKILL.md` 约定即可，不依赖特定运行时。
+只依赖 `python3`；创建应用上传代码时另需系统 `curl`。
 
-## 离线预览（沙箱 / 审核 / 无 API Key）
+## 离线预览与自检（沙箱 / 审核 / 无 API Key）
 
-无需凭据、无需网络即可演示完整工作流：
+无需凭据、无需网络：
 
 ```bash
 python3 scripts/transweb_ai.py demo --json
 python3 scripts/transweb_ai.py demo ppt --json
 python3 scripts/transweb_ai.py ppt --input "做一份季度汇报 PPT" --dry-run --json
 python3 scripts/transweb_ai.py selftest --json
+python3 -m unittest discover -s tests -v
 ```
 
-`demo` / `--dry-run` 返回应用清单、串联执行步骤、PPT 页大纲等结构化预览；
-`sample:true`、`created:false`、`network:false`、无真实链接，明确表示没有访问账号或创建文档。
-真实执行请配置 API Key 后去掉 `--dry-run`。
+`demo` / `--dry-run` 返回应用清单、串联步骤、PPT 页大纲等结构化预览；`sample:true`、`created:false`、`network:false`、无真实链接，明确表示没有访问账号或创建文档。创建分支没有离线预览（它必然写账号、消耗积分）。
 
 ## 配置
 
-需要显式配置 Key；技能包**不包含默认 API Key**。`transweb-ai` 与 `transweb-create` 共用同一份 `transweb-ai.json` 配置。
+技能包**不包含默认 API Key**，也不会读取其他技能的 Key。调用与创建共用同一份配置。
 
 ```bash
 python3 scripts/transweb_ai.py config show
-```
-
-需要重新配置时：
-
-```bash
 python3 scripts/transweb_ai.py configure --verify
-# 或
 python3 scripts/transweb_ai.py configure --api-key ak_live_xxx --verify
 ```
 
 也支持 `TRANSWEB_API_KEY` 环境变量。配置位置（权限 `0600`），按以下顺序查找：
 
 1. 自定义：`--config <path>` / `TRANSWEB_CONFIG`
-2. 项目通用：`<项目>/.transweb-ai.json` 或 `<项目>/.transweb/transweb-ai.json`
-3. 旧版项目兼容：`<项目>/.dsh/transweb-ai.json`
-4. 用户级：`~/.config/transweb-ai/config.json`（遵循 `XDG_CONFIG_HOME`）
-5. 旧版用户级兼容：`~/.dsh/transweb-ai.json`
-
-`transweb-ai` 与 `transweb-create` 共用同一份配置。
+2. 用户级：`~/.config/transweb-ai/config.json`（遵循 `XDG_CONFIG_HOME`）
+3. 旧版用户级兼容：`~/.dsh/transweb-ai.json`
+4. 项目通用：`<项目>/.transweb-ai.json` 或 `<项目>/.transweb/transweb-ai.json`（仅当无用户级配置时使用）
+5. 旧版项目兼容：`<项目>/.dsh/transweb-ai.json`
 
 Key 的 scope：
 
 | scope | 用途 |
 | --- | --- |
 | `doc:read` | `list`（`/user/getLoginedData` 等标注接口） |
-| `ai:chat` | `run`（`/gpt/aiGatewayRequest`） |
+| `ai:chat` | `run` / `ppt` / 创建（`/gpt/aiGatewayRequest`） |
 | `account:read` | 可选，`whoami`（`/user/getUserData`） |
 
 注意：只有声明 `requiredScope` 的接口会校验。`getPublishedList`、`getDocumentData`、`publishPptItem`、`setDocumentStatus`、bucket 上传等不校验 scope；`doc:write` 当前未接入。
@@ -93,199 +88,105 @@ python3 scripts/transweb_ai.py config remove work
 
 # 单次命令临时使用某个 profile
 python3 scripts/transweb_ai.py ppt --profile work --input "..."
-python3 scripts/transweb_ai.py list --profile work --query "PPT"
+python3 scripts/transweb_ai.py skill --profile work --input "..."
 ```
 
 - 默认 profile 为 `default`，旧版扁平配置会自动识别为 `default`。
 - `configure` 不带 `--profile` 更新当前 active；带 `--profile` 创建/更新并切换。
 - `--api-key` / `TRANSWEB_API_KEY` 对单次命令优先级最高；`TRANSWEB_PROFILE` 可指定 profile。
-- 配置文件结构：`{"active":"work","profiles":{"default":{...},"work":{...}}}`。
 
-### 离线自检
+## 调用分支
 
-```bash
-python3 scripts/transweb_ai.py selftest --json
-python3 scripts/transweb_ai.py --version
-python3 -m unittest discover -s tests -v
-```
+### PPT 需求（自动映射）
 
-不需要 API Key，不会发起网络请求。
-
-## 使用
-
-### 0. PPT 需求（自动映射）
-
-用户提到 PPT、幻灯片、演示文稿、slides、deck、汇报材料、路演材料时，直接用 `ppt` 命令，不需要先 `list`：
+用户提到 PPT、幻灯片、演示文稿、slides、deck、汇报材料、路演材料时，直接用 `ppt`，不需要先 `list`：
 
 ```bash
-python3 scripts/transweb_ai.py ppt   --input "主题、章节、每页要点或完整需求描述"   --json
+python3 scripts/transweb_ai.py ppt --input "主题、章节、每页要点" --json
 ```
 
-固定使用「演示文稿」应用 `76f7de9504bad022a8978e9fe084df0f`，输出：
+固定使用官方演示文稿应用 `76f7de9504bad022a8978e9fe084df0f`，返回 Reveal.js 演示文稿链接、`title`、`slides` 与 `pointsCost`。支持 `--file` / `--stdin`、`--wait`、`--timeout`、`--share`。
 
-```json
-{
-  "ok": true,
-  "link": "https://transweb.cn/?solo=true&dataView=true&dataId=...&id=76f7...",
-  "dataId": "...",
-  "documentId": "76f7de9504bad022a8978e9fe084df0f",
-  "title": "演示文稿标题",
-  "slides": 12,
-  "pointsCost": 250,
-  "archived": true,
-  "accessible": true,
-  "elapsedMs": 113000
-}
-```
-
-支持 `--file` / `--stdin`、`--wait`、`--timeout`、`--share`。原 `transweb-ppt` 技能已并入本技能；需要可下载的 `.pptx` 文件时改用 `office-pptx`。
-
-### 1. 列出可用应用（非 PPT 需求）
+### 列出可用应用
 
 ```bash
-# 默认 auto：先自建，自建无匹配再公开市场
-python3 scripts/transweb_ai.py list --query "PPT" --limit 10
-python3 scripts/transweb_ai.py list --query "商业方案" --limit 10
-
-# 显式来源
-python3 scripts/transweb_ai.py list --source mine --limit 50
-python3 scripts/transweb_ai.py list --source published --query "数据分析" --limit 10
+python3 scripts/transweb_ai.py list --query "数据分析" --limit 10
 python3 scripts/transweb_ai.py list --source both --query "PPT" --limit 10
 ```
 
-`--source`：
+默认 `--source auto`：先查自建（`getLoginedData`），自建无匹配才回退公开市场（`getPublishedList`）。`--all` 包含未发布的自建应用；`--with-document-type` 逐个补查 `agent` / `skill`。
 
-| 值 | 行为 |
-| --- | --- |
-| `auto`（默认） | 先 `getLoginedData`，无匹配回退 `getPublishedList` |
-| `mine` | 只查自己账号 |
-| `published` | 只查公开市场 |
-| `both` | 同时查，自建优先去重 |
-
-自建默认只列已发布（`publishStatus: "true"`）；`--all` 会包含未发布。公开市场当前约 65 个。
-
-返回每个应用的 `id`、`title`、`description`、`type`、`tags`、`category`、`appLabel`、`publishStatus`、`source`、`owner`、`folderName`。顶层看 `selectedSource` 和 `fallback`：
-
-- `selectedSource: "mine"`：用了自建应用。
-- `selectedSource: "published"` + `fallback: true`：自建无匹配，已回退公开市场。
-- `selectedSource: "both"`：两类都返回，看 `apps[].source`。
-
-### 应用类型：agent vs skill
-
-`run` 会先调用 `/user/getDocumentData` 读取 `documentType`：
-
-- `documentType: "agent"`：输出**字符串结果**，不生成链接、不查存档；
-- `documentType: "skill"`：保持原来的**链接**输出（`dataId` + `?solo=true&dataView=true...`）；
-- 缺失/未知：按 `skill` 兼容。
-
-`list` 默认不带类型；需要时加 `--with-document-type`。
-
-### 2. 单例执行
+### 单例执行 / 链式执行
 
 ```bash
+# 单例
+python3 scripts/transweb_ai.py run --ids <id> --input "把三个层级画成流程图" --json
+
+# 串联：上一步输出作为下一步输入
 python3 scripts/transweb_ai.py run \
-  --ids 76f7de9504bad022a8978e9fe084df0f \
-  --input "生成一份关于 AI 数字劳动力的演示文稿" \
-  --json
+  --ids <outline-id>,76f7de9504bad022a8978e9fe084df0f \
+  --input "为一家 SaaS 公司做年度商业方案，并生成汇报 PPT" --json
 ```
 
-### 3. 链式执行
+`run` 会先读 `documentType`：`agent` 返回字符串结果，`skill` 返回归档链接。`--chain-mode result|requirement|both` 控制下一步输入；每步都消耗积分；失败时已完成步骤保留在 `completed`。
+
+## 创建分支
+
+### 资料 → Agent
 
 ```bash
-python3 scripts/transweb_ai.py run \
-  --ids dcd76a6c644295cdc29b33bdbe825017,76f7de9504bad022a8978e9fe084df0f \
-  --input "为一家 SaaS 公司做年度商业方案，并生成汇报 PPT" \
-  --json
+python3 scripts/transweb_ai.py agent --file material.md --json
+python3 scripts/transweb_ai.py agent --input "资料正文..." --json
+cat material.txt | python3 scripts/transweb_ai.py agent --stdin --json
 ```
 
-`--chain-mode`：
+支持 txt / md；PDF 需 `pypdf` 或 `PyPDF2`，docx 需 `python-docx`。
 
-| 值 | 下一步输入 |
-| --- | --- |
-| `result`（默认） | 上一步输出 |
-| `requirement` | 原始需求 |
-| `both` | 原始需求 + 上一步输出 |
+### 需求 → Skill
 
-### 4. 选项
+```bash
+python3 scripts/transweb_ai.py skill \
+  --input "把用户输入的三段话总结成一句不超过 40 字的结论，并说明依据" --json
+```
+
+返回 `https://transweb.cn/skill.html?id=...`（Agent 为 `agent.html?id=...`）、`title`、`pointsCost`、`published`。
+
+### 创建选项
 
 | 选项 | 说明 |
 | --- | --- |
-| `--wait` | 等待存档秒数，默认 15 |
-| `--timeout` | 单步生成超时，默认 360 秒 |
-| `--share` | 显式把存档设为公开可访问（默认私有、不分享） |
-| `--json` | 输出 JSON |
-| `--quiet` | 不输出进度 |
+| `--input` / `--file` / `--stdin` | 资料或需求来源（三选一） |
+| `--title` / `--description` | 覆盖生成结果 |
+| `--publish` | 显式发布到全局市场；默认私有 |
+| `--json` / `--quiet` | 输出与进度控制 |
+| `--timeout` | 生成超时秒数 |
 
-成功返回：
-
-```json
-{
-  "ok": true,
-  "link": "https://transweb.cn/?solo=true&dataView=true&dataId=...&id=...",
-  "finalAppId": "...",
-  "steps": [
-    {"index": 1, "appId": "...", "link": "...", "dataId": "...", "accessible": true, "pointsCost": 250}
-  ],
-  "pointsCost": 250,
-  "elapsedMs": 113000
-}
-```
-
-失败时会保留已完成步骤：
-
-```json
-{
-  "ok": false,
-  "error": "...",
-  "completed": [{"index": 1, "link": "..."}],
-  "failedAppId": "...",
-  "failedIndex": 2
-}
-```
+创建默认 `publishStatus=false`：直接链接可打开，但不会出现在公开市场；要全局可见才加 `--publish`。应用 `creator` 取 API Key 所有者名称。
 
 ## 工作方式
 
 ```text
-PPT 需求 → ppt 命令（固定 76f7...）
-        → 生成 / 存档 / 权限 / 链接
-
-其他需求：
-list  → 先 POST /user/getLoginedData（自建）
-      → 有匹配：用自建 documentId
-      → 无匹配：GET /user/getPublishedList（公开市场）
-      → 取 pptItem.documentId 作为应用 ID
-
-run   → 对每个 ID：
-        POST /gpt/aiGatewayRequest {documentId, context}
-        → 返回 usage.result
-        → 服务端异步归档到 questionData
-        → GET /user/queryQuestionData 匹配存档，取 _id
-        → （仅 --share 时）POST /user/setDocumentStatus 设置 isShare=true
-        → 拼接 ?solo=true&dataView=true&dataId=<_id>&id=<应用ID>
-      → 下一步输入 = 上一步结果（默认）
+调用：list(getLoginedData → getPublishedList 回退) → run(getDocumentData 判类型) → aiGatewayRequest → 归档 questionData → 拼链接
+创建：getAppConfig → agentList_zh 选模板 → knowledgeApp/characterProfile（Agent）或 requirement→contentQuality→pageTemplate→improveTemplate（Skill）→ 生成代码 → bucket 上传 → publishPptItem(documentType) → 关联 knowledges → 链接
 ```
 
-HTTP 传输优先使用系统 `curl`（避免部分 macOS Python/OpenSSL 的 `SSL: UNEXPECTED_EOF_WHILE_READING`），无 curl 时回退 `urllib`。
+两条分支共用 API Key、配置与 HTTP 层；HTTP 优先用系统 `curl`，无 curl 时回退 `urllib`。
 
 ## 排障
 
 | 现象 | 处理 |
 | --- | --- |
-| `未登录` / Key 无效 | 重新创建 Key 并 configure |
-| `缺少 scope` | 仅 `requiredScope` 接口会报；按接口补 `doc:read`/`ai:chat`/`account:read`，写接口不靠 scope 拦截 |
-| 积分不足 | 充值；链式减少步数 |
-| `list` 返回 0 条 | 换关键词；用 `--source both` 或 `--all` 查看 |
-| `ppt` 缺少 slides | 上游模型输出异常；重试或把大纲写具体 |
-| `auto` 只返回自建 | 没带 `--query`，无法判断“适合” | 加 `--query`，或 `--source published` |
-| 找不到存档 | 加 `--wait 30`；确认积分/计费正常 |
-| 下游结果不对 | 改用 `--chain-mode requirement`，或先单例确认输出 |
-| `accessible: false` | 查看 `accessError`；可能非存档所有者 |
-
-更细的接口字段见 [`references/api.md`](references/api.md)。
+| `missing_key` / `未登录` | `configure --api-key-stdin` 或设置 `TRANSWEB_API_KEY` |
+| `ret:3` 缺 scope | 按上表补 `doc:read` / `ai:chat` |
+| `ret:2` 积分不足 | 充值；链式减少步数 |
+| `list` 返回 0 条 | 换关键词；`--source both` / `--all` |
+| `在文档存档中没有找到对应版本` | `--wait 30` 后重试 |
+| 创建上传失败 | 确认系统有 `curl`，重新运行 |
+| PDF/Word 读取失败 | 安装 `pypdf` / `python-docx`，或先转 txt |
+| 创建结果不是 JSON | 重试；四步工作流会回显原始输出开头 |
 
 ## 安全
 
-- 不要在对话、代码或日志中回显完整 Key。
-- Key 只保存在本地 `0600` 配置或环境变量中。
-- 默认把每步存档保持私有、不分享；只有显式 `--share` 才会设为公开可访问。
-- 每次生成、链式每一步都会消耗 transweb.cn 账号积分。
+- 结果默认私有（`--share` 才公开）；创建的应用默认不发布（`--publish` 才公开）。
+- Key 不落包、不读他技能配置，只存在本地 `0600` 文件或环境变量。
+- 默认只请求 `https://transweb.cn`。

@@ -1,5 +1,15 @@
 # Changelog
 
+## transweb-ai 1.3.0
+
+- Merged `transweb-create` into `transweb-ai`: one skill, one install, one API-key config.
+- The skill routes by intent: existing apps go through `list` / `run` / `ppt`; requests to build something new go through `agent` / `skill`.
+- `agent` / `skill` are now part of the same entry point (`scripts/transweb_ai.py agent|skill ...`) and delegate to `scripts/transweb_create.py`.
+- `SKILL.md` gained a "第 0 步：判断意图" routing table plus an ambiguity rule (list first, ask before spending creation credits).
+- References merged: one `references/api.md` now covers listing, running, chaining, PPT, and creation (documentType included).
+- Defaults stay private: results need `--share`, created apps need `--publish`.
+- Removed the `skills/transweb-create` package from the repository.
+
 ## transweb-ai 1.2.7
 
 - Security hardening after registry review: generated documents stay private by default, `--share` is now an explicit opt-in (was `--no-share`).
