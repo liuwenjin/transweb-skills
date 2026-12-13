@@ -44,7 +44,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.3.0"
+SKILL_VERSION = "1.4.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -2274,6 +2274,421 @@ def _create_record(
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+APP_COMPONENT_FILE = "appCode.vue"
+APP_PROMPT_FILE = "appPrompt.md"
+
+# 仅作为网关的容器应用；真正的 system prompt 由 request.content 覆盖。
+APP_GENERATOR_DOC = AIGC_IMPROVE_TEMPLATE_APP
+
+APP_PROMPT_SYSTEM = """你是一名 AI 应用提示词架构师。用户会给出一个应用需求，你要为它写一份 appPrompt.md。
+
+这份提示词会被当成该应用的 system prompt，直接交给大模型执行。请严格按下面的范例结构输出 Markdown 正文（不要输出 JSON、不要输出代码块围栏、不要输出解释）：
+
+# Role
+一句话说明模型扮演的角色与专业身份。
+
+# Objective
+这个应用要解决什么问题、输出什么。用 2-4 句写清楚输入与产物。
+
+# JSON Output Enforcement（JSON 输出强约束）
+1. 只输出一个合法 JSON 对象，禁止任何解释、前言、Markdown 围栏。
+2. key 与字符串必须用双引号；禁止单引号、尾随逗号、注释、未闭合括号。
+3. 输出必须能被 JSON.parse() 直接解析；无法生成时输出 {}。
+4. 在内部自检可解析性，但不要输出自检过程。
+
+# JSON 数据结构
+给出一个完整的 JSON 结构示例，字段名用英文 camelCase，并为每个字段写一句中文说明。
+
+# 内容规则
+- 针对该应用的核心内容规则（长度、条数、语气、禁忌）。
+- 每条规则单独一行，以 "- " 开头。
+
+# 输出示例
+给出一个真实、完整、可直接使用的 JSON 示例（不要用省略号占位）。
+
+# Constraints
+- 不编造事实；信息不足时在 JSON 里用空字符串或空数组表达。
+- 输出语言与用户输入语言一致（默认中文）。
+
+硬性要求：
+- 只输出 Markdown 正文，第一行必须是 "# Role"。
+- 不要出现 "```" 围栏，不要输出任何前言。
+- 内容必须具体到可以直接执行，禁止"根据实际情况调整"这类空话。
+"""
+
+APP_COMPONENT_CONTRACT = """你要生成一个可直接部署到 transweb.cn 的 Vue 单文件组件 appCode.vue。
+
+组件契约（必须严格遵守）：
+1. 只输出一个 Vue 2 选项式 SFC：<template> + <script> + <style>，不要 <script setup>，不要 import。
+2. <script> 必须是 export default { name, data: function () { return { defaultTemplate: "", accountData: {...} } }, computed, methods }。
+3. defaultTemplate 必须原样写成 defaultTemplate: "",（部署时由脚本写入真实提示词，不要自己填）。
+4. accountData 必须与下方提示词里的 JSON 数据结构一致，并给出合法示例值。
+5. 模板用 accountData 渲染结果：对象逐字段展示，数组用列表/表格，空数据时显示占位文案。
+6. 可用 tailwind 的 tw- 前缀类名与 Element Plus 的 el-* 组件；不要引外部 CSS/JS/图片 URL。
+7. <style scoped> 只写必要样式，量级控制在 120 行内；禁止 :deep()、::v-deep、>>>、/deep/，覆盖 Element Plus 子组件时直接写普通选择器（如 .el-card__body）。
+8. 不要出现 "```" 围栏，不要输出任何解释文字，不要省略号占位。
+
+参考骨架（按此形态写，字段按需求扩展）：
+
+<template>
+  <div class="rootContainerItem tw-w-full tw-h-full tw-p-4 tw-overflow-auto">
+    <div v-if="hasData" class="tw-space-y-3">
+      <h2 class="tw-text-xl tw-font-semibold">{{ accountData.title || "生成结果" }}</h2>
+      <p v-if="accountData.summary" class="tw-text-gray-600">{{ accountData.summary }}</p>
+      <ul v-if="rows.length" class="tw-space-y-2">
+        <li v-for="(row, index) in rows" :key="index" class="tw-rounded tw-border tw-p-3">
+          <div class="tw-font-medium">{{ row.name || row.title }}</div>
+          <div class="tw-text-sm tw-text-gray-500">{{ row.desc || row.description }}</div>
+        </li>
+      </ul>
+    </div>
+    <div v-else class="tw-text-gray-400 tw-py-10 tw-text-center">等待生成…</div>
+  </div>
+</template>
+
+<script>
+export default {
+  name: "GeneratedApp",
+  data: function () {
+    return {
+      defaultTemplate: "",
+      accountData: {}
+    };
+  },
+  computed: {
+    hasData: function () {
+      return !!(this.accountData && Object.keys(this.accountData).length);
+    },
+    rows: function () {
+      var list = this.accountData && (this.accountData.items || this.accountData.list);
+      return Array.isArray(list) ? list : [];
+    }
+  }
+};
+</script>
+
+<style scoped>
+.rootContainerItem { color: #1f2937; }
+</style>
+"""
+
+
+def _strip_code_fences(text: str) -> str:
+    value = (text or "").strip()
+    if value.startswith("```"):
+        value = re.sub(r"^```[A-Za-z0-9_-]*\s*\n", "", value)
+        value = re.sub(r"\n```\s*$", "", value)
+    return value.strip()
+
+
+def _gateway_complete(
+    base_url: str,
+    api_key: str,
+    system_prompt: str,
+    context: str,
+    *,
+    timeout: int = 360,
+) -> Tuple[str, Optional[float]]:
+    """用自定义 system prompt 调一次网关（content 覆盖容器应用的 prompt）。"""
+    body = {
+        "documentId": APP_GENERATOR_DOC,
+        "content": system_prompt,
+        "context": context,
+        "apiName": DEFAULT_AI_NAME,
+        "model": DEFAULT_AI_MODEL,
+    }
+    status, payload = http_json(
+        base_url,
+        "/gpt/aiGatewayRequest",
+        api_key=api_key,
+        method="POST",
+        body=body,
+        timeout=timeout,
+    )
+    check_api(payload, status)
+    text = extract_generated_text(payload)
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    return text, usage.get("pointsCost")
+
+
+def _validate_app_component(code: str) -> None:
+    lowered = code
+    missing = [
+        token
+        for token in ("<template", "</template>", "<script", "export default", "accountData", "defaultTemplate")
+        if token not in lowered
+    ]
+    if missing:
+        raise SkillError(
+            "生成的 appCode.vue 缺少必需结构：" + "、".join(missing),
+            hint="重试一次；或改用 --code-file 指定已有组件。",
+            code="invalid_component",
+            exit_code=EXIT_OUTPUT,
+        )
+    if "```" in code:
+        raise SkillError(
+            "生成的 appCode.vue 仍包含 Markdown 围栏。",
+            hint="重试一次，或手工去掉围栏后重跑。",
+            code="invalid_component",
+            exit_code=EXIT_OUTPUT,
+        )
+
+
+def _strip_deep_selectors(code: str) -> str:
+    """去掉 :deep()/::v-deep/>>>//deep/ 包裹：运行时只认普通选择器。"""
+    value = re.sub(r":deep\(\s*([^()]*?)\s*\)", r"\1", code)
+    value = re.sub(r"::v-deep\(\s*([^()]*?)\s*\)", r"\1", value)
+    value = value.replace("::v-deep", " ").replace("/deep/", " ").replace(">>>", " ")
+    return value
+
+
+def _inject_default_template(code: str, prompt: str) -> str:
+    encoded = urllib.parse.quote(prompt, safe="")
+    pattern = re.compile(r"defaultTemplate\s*:\s*(\"\"|'')")
+    replaced, count = pattern.subn('defaultTemplate: "' + encoded + '"', code, count=1)
+    if not count:
+        raise SkillError(
+            "appCode.vue 里没有找到 defaultTemplate: \"\"，无法写入提示词。",
+            hint="组件契约要求 data() 里保留 defaultTemplate: \"\" 占位。",
+            code="invalid_component",
+            exit_code=EXIT_OUTPUT,
+        )
+    return replaced
+
+
+def generate_app_pair(
+    base_url: str,
+    api_key: str,
+    requirement: str,
+    *,
+    timeout: int = 360,
+) -> Dict[str, Any]:
+    """按 pptDocument 范例生成 appPrompt.md 与 appCode.vue。"""
+    prompt_text, points1 = _gateway_complete(
+        base_url, api_key, APP_PROMPT_SYSTEM, requirement, timeout=timeout
+    )
+    prompt_md = _strip_code_fences(prompt_text)
+    if len(prompt_md) < 200:
+        raise SkillError(
+            "生成的提示词过短，无法作为应用 system prompt。",
+            hint="把需求写得更具体后重试。",
+            code="invalid_prompt",
+            exit_code=EXIT_OUTPUT,
+        )
+    context = (
+        "应用需求：\n"
+        + requirement
+        + "\n\n该应用的提示词（accountData 必须与其中的 JSON 数据结构一致）：\n"
+        + prompt_md[:6000]
+    )
+    code_text, points2 = _gateway_complete(
+        base_url, api_key, APP_COMPONENT_CONTRACT, context, timeout=timeout
+    )
+    component = _strip_code_fences(code_text)
+    component = _strip_deep_selectors(component)
+    _validate_app_component(component)
+    points = sum(
+        value for value in (points1, points2) if isinstance(value, (int, float))
+    )
+    return {
+        "prompt": prompt_md,
+        "component": component,
+        "pointsCost": points or None,
+    }
+
+
+def app_out_dir(out_dir: Optional[str]) -> Path:
+    if out_dir:
+        return Path(out_dir).expanduser().resolve()
+    return (Path.cwd() / ".transweb" / "apps").resolve()
+
+
+def app_files(out_dir: Optional[str], app_id: str) -> Dict[str, Path]:
+    base = app_out_dir(out_dir) / app_id
+    return {
+        "dir": base,
+        "component": base / APP_COMPONENT_FILE,
+        "prompt": base / APP_PROMPT_FILE,
+    }
+
+
+def write_app_files(out_dir: Optional[str], app_id: str, component: str, prompt: str) -> Dict[str, Path]:
+    """写入 <out>/<id>/appCode.vue 与 appPrompt.md；每次覆盖，只保留一个版本。"""
+    paths = app_files(out_dir, app_id)
+    paths["dir"].mkdir(parents=True, exist_ok=True)
+    paths["component"].write_text(component, encoding="utf-8")
+    paths["prompt"].write_text(prompt, encoding="utf-8")
+    return paths
+
+
+def fetch_app_record(
+    base_url: str, api_key: str, app_id: str, *, timeout: int = 30
+) -> Optional[Dict[str, Any]]:
+    query = urllib.parse.urlencode(
+        {"table": TABLE, "key": "documentId", "documentId": app_id}
+    )
+    status, payload = http_json(
+        base_url,
+        "/user/getDocumentData?" + query,
+        api_key=api_key,
+        timeout=timeout,
+    )
+    if status >= 400 or payload.get("ret") not in (0, "0", None):
+        return None
+    rows = payload.get("data")
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+        return rows[0]
+    return None
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    """生成 appCode.vue + appPrompt.md，并按 ID 创建 / 更新 AI 应用。"""
+    text = _read_input_text(args, "需求描述")
+    settings = resolve_settings(args)
+    key = require_key(settings)
+    base_url = settings["base_url"]
+    app_id = str(getattr(args, "app_id", "") or "").strip()
+    updating = bool(app_id)
+
+    tmpdir = tempfile.mkdtemp(prefix="transweb-app-")
+    cookie_file = os.path.join(tmpdir, "cookies.txt")
+    try:
+        if not args.quiet:
+            eprint("⏳ 准备账号会话 ...")
+        folder_name = get_folder_name(base_url, key, cookie_file, timeout=60)
+        existing: Optional[Dict[str, Any]] = None
+        if updating:
+            existing = fetch_app_record(base_url, key, app_id)
+            if not existing:
+                raise SkillError(
+                    f"没有找到应用 {app_id}。",
+                    hint="更新时 --app-id 必须是当前账号下已存在的应用 ID。",
+                    code="not_found",
+                    exit_code=EXIT_UPSTREAM,
+                )
+            owner = str(existing.get("folderName") or "")
+            if owner and owner != folder_name:
+                raise SkillError(
+                    "该应用不属于当前 API Key 的账号，无法更新。",
+                    hint="换用应用所属账号的 Key，或去掉 --app-id 新建。",
+                    code="forbidden",
+                    exit_code=EXIT_AUTH,
+                )
+            if not args.quiet:
+                eprint(f"⏳ 更新模式：应用 {app_id}")
+
+        publish_info = get_publish_info(base_url, timeout=30)
+        template_app = get_agent_template(
+            base_url,
+            key,
+            publish_info,
+            cookie_file,
+            timeout=60,
+            template_name="appGenerator",
+        )
+        meta = _template_meta(template_app)
+        creator_name = get_account_name(
+            base_url, key, folder_name, cookie_file, timeout=30
+        ) or "TransWeb"
+
+        if not args.quiet:
+            eprint("⏳ 正在按范例生成 appPrompt.md ...")
+        generated = generate_app_pair(
+            base_url, key, text, timeout=settings["timeout"]
+        )
+        component = str(generated["component"])
+        prompt = str(generated["prompt"])
+        component = _strip_deep_selectors(component)
+        component = _inject_default_template(component, prompt)
+
+        title = str(args.title or "").strip()
+        if not title:
+            title = str((existing or {}).get("title") or "").strip()
+        if not title:
+            first_line = text.strip().splitlines()[0] if text.strip() else ""
+            title = (first_line or "AI 应用")[:30]
+        description = str(args.description or "").strip()
+        if not description:
+            description = str((existing or {}).get("description") or "").strip()
+        if not description:
+            description = text.strip()[:120]
+
+        document_id = app_id if updating else uuid.uuid4().hex
+        paths = write_app_files(
+            getattr(args, "out_dir", None), document_id, component, prompt
+        )
+        if not args.quiet:
+            eprint(f"   📄 {paths['component']}")
+            eprint(f"   📄 {paths['prompt']}")
+
+        wrapper = _build_wrapper(
+            document_id,
+            title,
+            description,
+            component,
+            folder_name,
+            template_app,
+            publish_info,
+        )
+        document_path = f"/bucket/personal/{folder_name}/document/{document_id}"
+        if not args.quiet:
+            eprint("⏳ 正在上传应用代码 ...")
+        upload_document(
+            base_url, key, folder_name, document_id, wrapper, cookie_file, timeout=90
+        )
+        publish_flag = bool(args.publish) or (
+            updating and str((existing or {}).get("publishStatus")) == "true"
+        )
+        if not args.quiet:
+            eprint("⏳ 正在写入应用记录 ...")
+        publish_created_item(
+            base_url,
+            key,
+            cookie_file,
+            document_id,
+            document_path,
+            title,
+            description,
+            prompt,
+            folder_name,
+            kind="skill",
+            app_name=str(template_app.get("name") or "appGenerator"),
+            app_label=str(meta.get("label") or "轻应用"),
+            app_agent=str(publish_info.get("folderName") or ""),
+            app_owner=str(publish_info.get("user") or ""),
+            avatar=str(publish_info.get("avatar") or ""),
+            item_type=str((existing or {}).get("type") or ""),
+            item_category=str((existing or {}).get("category") or ""),
+            item_grades=str((existing or {}).get("grades") or ""),
+            item_tags=str((existing or {}).get("tags") or ""),
+            item_icon=str((existing or {}).get("icon") or "🧩"),
+            item_introduce=str((existing or {}).get("introduce") or description),
+            creator=creator_name,
+            publish=publish_flag,
+        )
+        link = f"{base_url}/skill.html?id={document_id}"
+        return {
+            "ok": True,
+            "mode": "update" if updating else "create",
+            "link": link,
+            "url": link,
+            "id": document_id,
+            "title": title,
+            "description": description,
+            "files": {
+                "component": str(paths["component"]),
+                "prompt": str(paths["prompt"]),
+                "directory": str(paths["dir"]),
+            },
+            "componentChars": len(component),
+            "promptChars": len(prompt),
+            "pointsCost": generated.get("pointsCost"),
+            "published": publish_flag,
+        }
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def cmd_agent(args: argparse.Namespace) -> int:
     text = _read_input_text(args, "资料")
     result = _create_record(args, kind="agent", text=text)
@@ -3262,6 +3677,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_skill.add_argument("--publish", action="store_true", help="创建后发布到全局市场（默认不发布）")
     p_skill.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="生成超时")
 
+    p_app = sub.add_parser(
+        "app",
+        help="按范例生成 appCode.vue + appPrompt.md，并据此创建/更新 AI 应用",
+        parents=[common],
+    )
+    app_source = p_app.add_mutually_exclusive_group(required=True)
+    app_source.add_argument("--input", help="需求描述")
+    app_source.add_argument("--file", help="需求文件")
+    app_source.add_argument("--stdin", action="store_true", help="从 stdin 读取需求")
+    p_app.add_argument("--app-id", help="要更新的应用 ID；不传则新建")
+    p_app.add_argument(
+        "--out-dir",
+        help="组件与提示词的输出根目录，文件落在 <out-dir>/<应用ID>/（默认 ./.transweb/apps）",
+    )
+    p_app.add_argument("--title", help="覆盖应用名称")
+    p_app.add_argument("--description", help="覆盖应用描述")
+    p_app.add_argument("--json", action="store_true", help="输出 JSON")
+    p_app.add_argument("--quiet", action="store_true", help="不输出进度")
+    p_app.add_argument(
+        "--publish",
+        action="store_true",
+        help="创建/更新后发布到全局市场（默认私有；更新时沿用原状态）",
+    )
+    p_app.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="生成超时")
+
     return parser
 
 
@@ -3283,6 +3723,8 @@ def main(argv: Optional[list] = None) -> int:
             return cmd_agent(args)
         if args.command == "skill":
             return cmd_skill(args)
+        if args.command == "app":
+            return cmd_app(args)
         parser.error("未知命令")
         return 1
     except SkillError as exc:

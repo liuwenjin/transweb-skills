@@ -51,7 +51,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.3.0"
+SKILL_VERSION = "1.4.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -3508,7 +3508,8 @@ def build_parser() -> argparse.ArgumentParser:
             "创建类命令（同一入口，由同目录 transweb_create.py 实现）：\n"
             "  agent --file material.md --json   资料 → Agent 应用\n"
             "  skill --input \"需求描述\" --json   需求 → AI Skill 应用\n"
-            "按用户意图二选一：调用已有应用用 list / run / ppt，创建新应用用 agent / skill。"
+            "  app   --input \"需求描述\" [--app-id ID]   生成 appCode.vue + appPrompt.md 并创建/更新应用\n"
+            "按用户意图分流：调用已有应用用 list / run / ppt；创建用 agent / skill；要成对的组件+提示词用 app（带 --app-id 即更新）。"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -3618,7 +3619,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-CREATE_COMMANDS = ("agent", "skill")
+CREATE_COMMANDS = ("agent", "skill", "app")
 
 
 def _delegate_create(argv: List[str]) -> int:

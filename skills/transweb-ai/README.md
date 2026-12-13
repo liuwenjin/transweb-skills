@@ -151,6 +151,20 @@ python3 scripts/transweb_ai.py skill \
 
 返回 `https://transweb.cn/skill.html?id=...`（Agent 为 `agent.html?id=...`）、`title`、`pointsCost`、`published`。
 
+### 组件 + 提示词（`app`，可创建也可更新）
+
+要一对可继续迭代的 `appCode.vue` + `appPrompt.md`，或要更新已有应用时用 `app`：
+
+```bash
+# 创建（不带 --app-id）
+python3 scripts/transweb_ai.py app --input "把一段文字提炼成三张要点卡片" --json
+
+# 更新（带 --app-id）
+python3 scripts/transweb_ai.py app --app-id <appId> --input "每张卡片加一个 emoji" --json
+```
+
+文件会写到 `<out-dir>/<appId>/appCode.vue` 与 `appPrompt.md`（默认 `<cwd>/.transweb/apps`），每次覆盖、只保留一版；返回应用 URL 与两份文件的绝对路径。生成按 `static/bucket/publicApps/pptDocument/` 的 `appCode.vue` / `appPrompt.md` 范例，链路对应 `WebTool.cloneAppItem`。
+
 ### 创建选项
 
 | 选项 | 说明 |

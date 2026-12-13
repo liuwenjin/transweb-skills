@@ -1,5 +1,6 @@
 import json
 import subprocess
+import urllib.parse
 import sys
 import unittest
 from pathlib import Path
@@ -37,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.3.0", result.stdout)
+        self.assertIn("1.4.0", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -121,7 +122,52 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.3.0", result.stdout)
+        self.assertIn("1.4.0", result.stdout)
+
+    def test_app_help_via_unified_entry(self):
+        result = run("app", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--app-id", result.stdout)
+        self.assertIn("--out-dir", result.stdout)
+        self.assertIn("--publish", result.stdout)
+
+
+class AppPairTests(unittest.TestCase):
+    """组件 + 提示词的落盘与校验（不联网）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+
+        path = ROOT / "scripts" / "transweb_create.py"
+        spec = importlib.util.spec_from_file_location("transweb_create_mod", path)
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def test_write_pair_creates_id_folder_and_overwrites(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self.mod.write_app_files(tmp, "abc123", "<template/>", "# Role\nA")
+            self.assertEqual(paths["component"].name, "appCode.vue")
+            self.assertEqual(paths["prompt"].name, "appPrompt.md")
+            self.assertEqual(paths["dir"].name, "abc123")
+            self.assertTrue(paths["component"].exists())
+            # 再次写入覆盖，目录里仍只有一对文件
+            self.mod.write_app_files(tmp, "abc123", "<template/>v2", "# Role\nB")
+            files = sorted(p.name for p in paths["dir"].iterdir())
+            self.assertEqual(files, ["appCode.vue", "appPrompt.md"])
+            self.assertIn("v2", paths["component"].read_text())
+
+    def test_validate_component_rejects_missing_structure(self):
+        with self.assertRaises(self.mod.SkillError):
+            self.mod._validate_app_component("<template></template>")
+
+    def test_inject_default_template(self):
+        code = '<script>export default { data: function () { return { defaultTemplate: "", accountData: {} }; } }</script>'
+        out = self.mod._inject_default_template(code, "# Role\n测试")
+        self.assertNotIn('defaultTemplate: ""', out)
+        self.assertIn(urllib.parse.quote("# Role\n测试", safe=""), out)
 
 
 if __name__ == "__main__":

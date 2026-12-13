@@ -1,5 +1,14 @@
 # Changelog
 
+## transweb-ai 1.4.0
+
+- New `app` command: generate a paired `appPrompt.md` + `appCode.vue` (following the `pptDocument` examples), store them under `<out-dir>/<appId>/`, then create or update the app.
+- Create vs update is decided by `--app-id`: without it a new 32-hex app id is generated; with it the existing record is verified, then overwritten in place.
+- Only one version of the pair is kept: the two files are rewritten on every update, never versioned copies.
+- Outputs the app URL plus absolute paths of the component and prompt files.
+- Generated components are sanitised: `:deep()` / `::v-deep` / `>>>` / `/deep/` are stripped because the runtime only understands plain selectors.
+- Update preserves the existing title/description and `publishStatus` unless `--title` / `--description` / `--publish` are given.
+
 ## transweb-ai 1.3.0
 
 - Merged `transweb-create` into `transweb-ai`: one skill, one install, one API-key config.

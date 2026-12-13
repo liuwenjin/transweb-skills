@@ -1,6 +1,6 @@
 ## Description:
 
-Use a transweb.cn API key to browse, run, and chain the AI apps in the account (web presentations, charts, 3D content, mini-games), or to turn source material / a requirement into a new Agent or Skill app and return its link.
+Use a transweb.cn API key to browse, run, and chain the AI apps in the account (web presentations, charts, 3D content, mini-games), or to turn source material / a requirement into a new Agent or Skill app and return its link. The `app` command can also generate a paired `appCode.vue` + `appPrompt.md`, keep one version under `<out-dir>/<appId>/`, and create or update the app in place.
 
 This skill is ready for commercial/non-commercial use.
 

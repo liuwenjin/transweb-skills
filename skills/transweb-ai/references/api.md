@@ -563,6 +563,25 @@ GET /user/getDocumentData?table=pptItem&key=documentId&documentId=<id>
 
 `list --with-document-type` 会逐个补查该字段。
 
+## 11. 组件 + 提示词 → 创建 / 更新应用（app）
+
+对应前端 `WebTool.cloneAppItem(code, prompt, cb)`：组件是 Vue SFC，提示词是该应用的 system prompt。
+
+生成（两次 `/gpt/aiGatewayRequest`，`content` 覆盖容器应用 prompt）：
+
+```json
+{"documentId": "<容器应用ID>", "content": "<生成 appPrompt.md / appCode.vue 的 system prompt>", "context": "<用户需求>"}
+```
+
+- 服务端优先用请求体里的 `content` 作为 system prompt（`adjustQuery` 中 `prompt = content`），因此不需要先建应用。
+- 生成结果先落盘，再上线：
+  - `<out-dir>/<应用ID>/appPrompt.md`
+  - `<out-dir>/<应用ID>/appCode.vue`（`defaultTemplate` 写入 encodeURIComponent 后的提示词）
+- 创建：应用 ID 由脚本生成（32 位 hex），`PUT /bucket/personal/<folder>/document/<id>` 后 `POST /user/publishPptItem`。
+- 更新：沿用同一个 `documentId`，覆盖同名文档与 `pptItem` 记录；`publishStatus` 默认沿用原值，`--publish` 才公开。
+- 更新前用 `GET /user/getDocumentData` 校验记录存在且 `folderName` 与当前 Key 一致。
+- 组件约束：禁止 `:deep()` / `::v-deep` / `>>>` / `/deep/`；运行时 `WebTool.css2json` 只认普通选择器。
+
 ## 错误速查
 
 | 返回 | 含义 | 处理 |

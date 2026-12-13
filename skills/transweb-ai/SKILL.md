@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手（调用 + 创建）"
 display_name_en: "TransWeb AI Apps & Creator"
 description_zh: "一个技能覆盖两件事：调用 transweb.cn 账号里已有的 AI 应用（含网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏），以及把资料或需求做成新的 Agent / Skill 应用并返回链接。"
 description_en: "One skill for both sides of transweb.cn: run and chain the AI apps already in the account (web PPT, visual charts, 3D figure modeling, 3D animation, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link."
-version: 1.3.0
+version: 1.4.0
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -74,6 +74,7 @@ metadata:
 | “把这些资料做成 Agent” “把这份文档变成智能体” | 创建 Agent | `agent` |
 | “根据这个需求生成一个 AI Skill” “创建一个技能并给我链接” “做一个能…的小应用” | 创建 Skill | `skill` |
 | “先做一个…再用它…” | 先创建后调用 | `skill`/`agent` 拿 `id` → `run --ids <id>` |
+| “按组件+提示词生成/更新应用” “更新这个应用（给 ID）” | 组件+提示词模式 | `app`（带 `--app-id` 即更新） |
 
 判定要点：
 
@@ -363,7 +364,55 @@ python3 scripts/transweb_ai.py skill \
 }
 ```
 
-### G. 创建选项与行为
+### G. 组件 + 提示词：生成并创建/更新（`app`）
+
+当用户要的不是“套模板生成一个 Skill”，而是**成对的组件 + 提示词**（可按 `pptDocument` 范例继续迭代），或者要**更新某个已有应用**时，用 `app`：
+
+```bash
+# 创建：不带 --app-id，脚本生成 32 位应用 ID
+python3 scripts/transweb_ai.py app --input "把一段文字提炼成三张要点卡片" --json
+
+# 更新：带 --app-id，覆盖同一个应用的组件与提示词
+python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f   --input "三张卡片各加一个 emoji，标题不超过 12 字" --json
+```
+
+工作方式（对应 `WebTool.cloneAppItem` / `doClone` 的“组件 + 提示词 → 应用”链路）：
+
+1. 先按 `static/bucket/publicApps/pptDocument/appPrompt.md` 的结构生成 `appPrompt.md`（Role / Objective / JSON 强约束 / 数据结构 / 内容规则 / 输出示例 / Constraints）；
+2. 再按 `appCode.vue` 的组件契约生成 Vue SFC（`<template>` + `export default{data(){defaultTemplate, accountData}}` + `<style>`），并把提示词写进 `defaultTemplate`；
+3. 把这一对文件落到 **以应用 ID 命名的文件夹**：`<out-dir>/<应用ID>/appCode.vue`、`appPrompt.md`（默认 `<cwd>/.transweb/apps`，可用 `--out-dir` 改）；
+4. 上传文档 + `publishPptItem`：创建是写一条新记录，更新是用同一个 `documentId` 覆盖记录与文档；
+5. 返回应用 URL 与两份文件的绝对路径。
+
+文件与版本规则：
+
+- 文件夹名就是应用 ID，创建后不变；更新时仍写回同一个文件夹。
+- **每次只保留一个版本的组件和提示词**：同名的两个文件直接覆盖，不生成 `v2`、不追加副本。
+- 更新前会校验该应用属于当前 Key 的账号；不存在或不属于自己会直接报错，不会误改。
+- 默认私有；更新时沿用原 `publishStatus`，显式 `--publish` 才会公开。
+
+输出：
+
+```json
+{
+  "ok": true,
+  "mode": "create",
+  "url": "https://transweb.cn/skill.html?id=...",
+  "id": "...",
+  "title": "文字要点卡片",
+  "files": {
+    "component": "/abs/.transweb/apps/<id>/appCode.vue",
+    "prompt": "/abs/.transweb/apps/<id>/appPrompt.md",
+    "directory": "/abs/.transweb/apps/<id>"
+  },
+  "pointsCost": 41,
+  "published": false
+}
+```
+
+> 一次 `app` 调用固定消耗两次模型调用（提示词 + 组件）的积分；`--title` / `--description` 可覆盖自动取的名字。
+
+### H. 创建选项与行为
 
 | 选项 | 说明 |
 | --- | --- |
@@ -448,7 +497,7 @@ python3 scripts/transweb_ai.py --version
 
 ## 资源
 
-- `scripts/transweb_ai.py`：**唯一入口**。调用分支 `list` / `run` / `ppt` / `demo`；创建分支 `agent` / `skill`（内部委托同目录 `transweb_create.py`）；共用 `configure` / `config` / `whoami` / `selftest`。HTTP 优先用系统 `curl`，无 curl 时回退 `urllib`。
+- `scripts/transweb_ai.py`：**唯一入口**。调用分支 `list` / `run` / `ppt` / `demo`；创建分支 `agent` / `skill` / `app`（内部委托同目录 `transweb_create.py`）；共用 `configure` / `config` / `whoami` / `selftest`。HTTP 优先用系统 `curl`，无 curl 时回退 `urllib`。
 - `scripts/transweb_create.py`：创建实现（也可单独运行，参数与 `transweb_ai.py agent|skill` 一致）。
 - `references/api.md`：`getLoginedData`、`getPublishedList`、`aiGatewayRequest`、`queryQuestionData`、`setDocumentStatus`、`publishPptItem` 等接口字段说明。
 - `README.md`：安装与示例。

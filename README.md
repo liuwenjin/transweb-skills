@@ -23,6 +23,7 @@ This repository contains one installable skill, `transweb-ai`, and a beginner-fr
 | “Use my app / chain these skills / make a deck / chart / 3D / mini-game” | call | `list` → `run`; decks go straight to `ppt` |
 | “Turn these docs into an Agent / create a skill from this requirement / give me a link” | create | `agent` / `skill` |
 | “Create it, then use it” | create → call | `skill`/`agent` → `run --ids <id>` |
+| “Generate a component + prompt pair / update this app” | pair | `app` (add `--app-id` to update) |
 
 When the intent is ambiguous, the skill runs `list --query "<keywords>"` first: a match means *call*, no match means *ask before creating* (creation spends more credits).
 
@@ -140,7 +141,16 @@ python3 scripts/transweb_ai.py agent --file material.md --json
 python3 scripts/transweb_ai.py skill --input "turn three paragraphs into one conclusion" --json
 ```
 
-The two create commands are handled by `scripts/transweb_create.py` behind the same entry point, so one install covers both. New apps are **private by default** (`publishStatus=false`). Add `--publish` only when global visibility is intended.
+The create commands (`agent` / `skill` / `app`) are handled by `scripts/transweb_create.py` behind the same entry point, so one install covers them all.
+
+### Component + prompt pair
+
+```bash
+python3 scripts/transweb_ai.py app --input "turn a paragraph into three highlight cards" --json
+python3 scripts/transweb_ai.py app --app-id <appId> --input "add an emoji per card" --json
+```
+
+`app` generates `appPrompt.md` and `appCode.vue` following the `pptDocument` examples, stores them in `<out-dir>/<appId>/` (one version, overwritten on update), then creates or updates the app and returns the URL plus both file paths. New apps are **private by default** (`publishStatus=false`). Add `--publish` only when global visibility is intended.
 
 ## Documentation
 
