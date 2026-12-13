@@ -586,6 +586,7 @@ GET /user/getDocumentData?table=pptItem&key=documentId&documentId=<id>
   - 写入 `<out-dir>/<id>/appCode.vue` 与 `appPrompt.md`，再按新要求修改并回写应用。
 - `--pull` 只做还原部分（`getDocumentData` + 文档 GET + 解析 + 落盘），不调用模型、不上传、不写 `pptItem`。
 - 组件约束：禁止 `:deep()` / `::v-deep` / `>>>` / `/deep/`；运行时 `WebTool.css2json` 只认普通选择器。
+- 组件里引用第三方 JS 库必须在运行时按需创建 `script` 标签（`loadScript`：`createElement("script")`、`async=false`、`data-lib` 查重、`onload/onerror`），禁止 `import` / `require` / `import()`；生成后由脚本校验拦截。
 
 ## 错误速查
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## transweb-ai 1.4.3
+
+- Generated components must load third-party JS libraries by creating a `<script>` tag on demand (`loadScript`: `createElement("script")`, `async=false`, `data-lib` de-dupe, `onload`/`onerror`), initialising only after load and degrading gracefully on failure.
+- `import` / `require` / `import()` are now rejected by validation; static `<script src>` and external CSS/JS/image URLs stay forbidden.
+- Verified live: an ECharts chart requirement produced `loadScript(...).then(initChart).catch(fallback)` with no imports.
+
 ## transweb-ai 1.4.2
 
 - New `app --pull`: with only an app id, fetch that app's `prompt` and component code, decode the wrapper document, and write `appCode.vue` + `appPrompt.md` under `<out-dir>/<id>/`. Read-only: no model calls, no upload, no `pptItem` write, `pointsCost: null`.

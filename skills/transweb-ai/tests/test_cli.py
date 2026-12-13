@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.2", result.stdout)
+        self.assertIn("1.4.3", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.2", result.stdout)
+        self.assertIn("1.4.3", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
@@ -209,6 +209,20 @@ class AppPairTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual(payload["code"], "bad_input")
+
+    def test_validate_rejects_static_import(self):
+        code = '<template><div/></template><script>import axios from "axios"; export default { data(){ return { defaultTemplate: "", accountData: {} } } }</script>'
+        with self.assertRaises(self.mod.SkillError):
+            self.mod._validate_app_component(code)
+
+    def test_validate_rejects_require(self):
+        code = '<template><div/></template><script>var x = require("y"); export default { data(){ return { defaultTemplate: "", accountData: {} } } }</script>'
+        with self.assertRaises(self.mod.SkillError):
+            self.mod._validate_app_component(code)
+
+    def test_validate_allows_dynamic_script_loader(self):
+        code = '<template><div/></template><script>export default { data: function(){ return { defaultTemplate: "", accountData: {} } }, methods: { loadScript: function(src){ var el = document.createElement("script"); el.src = src; document.head.appendChild(el); } } }</script>'
+        self.mod._validate_app_component(code)
 
 
 if __name__ == "__main__":

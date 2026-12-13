@@ -44,7 +44,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.4.2"
+SKILL_VERSION = "1.4.3"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -2327,6 +2327,33 @@ APP_COMPONENT_CONTRACT = """你要生成一个可直接部署到 transweb.cn 的
 6. 可用 tailwind 的 tw- 前缀类名与 Element Plus 的 el-* 组件；不要引外部 CSS/JS/图片 URL。
 7. <style scoped> 只写必要样式，量级控制在 120 行内；禁止 :deep()、::v-deep、>>>、/deep/，覆盖 Element Plus 子组件时直接写普通选择器（如 .el-card__body）。
 8. 不要出现 "```" 围栏，不要输出任何解释文字，不要省略号占位。
+9. 需要引用第三方 JavaScript 库（ECharts、Chart.js、mermaid、marked 等）时，必须“按需创建 script 标签”加载：
+   - 在 methods 里提供 loadScript(src)：查重（document.querySelector('script[data-lib="'+src+'"]')）→ 创建 document.createElement("script")、async=false、设置 src 与 data-lib → appendChild(document.head) → onload resolve / onerror reject；
+   - 只在真正用到该库时加载（mounted 或点击后），加载完成再初始化；加载失败要 catch 并在界面上给出降级提示；
+   - 禁止 import / require / 动态 import()，禁止在模板里写静态 <script src>，禁止依赖外部 CSS/JS 资源；
+   - 示例：
+     methods: {
+       loadScript: function (src) {
+         var self = this;
+         if (self._loading && self._loading[src]) return self._loading[src];
+         self._loading = self._loading || {};
+         self._loading[src] = new Promise(function (resolve, reject) {
+           var old = document.querySelector('script[data-lib="' + src + '"]');
+           if (old) return resolve();
+           var el = document.createElement("script");
+           el.src = src; el.async = false; el.setAttribute("data-lib", src);
+           el.onload = function () { resolve(); };
+           el.onerror = function () { reject(new Error("load failed: " + src)); };
+           document.head.appendChild(el);
+         });
+         return self._loading[src];
+       }
+     },
+     mounted: function () {
+       this.loadScript("https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js")
+         .then(function () { /* 用 window.echarts 初始化 */ })
+         .catch(function () { /* 降级提示 */ });
+     }
 
 参考骨架（按此形态写，字段按需求扩展）：
 
@@ -2432,6 +2459,17 @@ def _validate_app_component(code: str) -> None:
             code="invalid_component",
             exit_code=EXIT_OUTPUT,
         )
+    if (
+        re.search(r"\bimport\s+[^\n;]*?\sfrom\s*[\"']", code)
+        or re.search(r"\brequire\s*\(", code)
+        or re.search(r"\bimport\s*\(", code)
+    ):
+        raise SkillError(
+            "生成的 appCode.vue 用了 import / require 引入依赖。",
+            hint="第三方 JS 库必须按需创建 script 标签加载（loadScript + onload），不允许打包器语法。",
+            code="invalid_component",
+            exit_code=EXIT_OUTPUT,
+        )
 
 
 def _strip_deep_selectors(code: str) -> str:
@@ -2472,7 +2510,8 @@ APP_COMPONENT_REVISE_SYSTEM = """你在修改一个已有应用的 Vue 单文件
 3. defaultTemplate 写成 defaultTemplate: ""（部署时由脚本写入新提示词）。
 4. accountData 必须与更新后的提示词里的 JSON 数据结构一致。
 5. 禁止 :deep()、::v-deep、>>>、/deep/；覆盖 Element Plus 子组件时直接写普通选择器。
-6. 禁止外部 CSS/JS/图片 URL，禁止代码围栏与解释文字。
+6. 需要第三方 JavaScript 库时，必须按需创建 script 标签加载（loadScript：创建 script、async=false、data-lib 查重、onload/onerror），禁止 import / require / 动态 import() 与模板里的静态 <script src>；加载失败要 catch 并降级。
+7. 禁止外部 CSS/JS/图片 URL，禁止代码围栏与解释文字。
 7. 保留原组件里仍然需要的交互与样式，只改需求涉及的部分。
 """
 

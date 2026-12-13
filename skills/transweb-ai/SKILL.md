@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手（调用 + 创建）"
 display_name_en: "TransWeb AI Apps & Creator"
 description_zh: "一个技能覆盖两件事：调用 transweb.cn 账号里已有的 AI 应用（含网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏），以及把资料或需求做成新的 Agent / Skill 应用并返回链接。"
 description_en: "One skill for both sides of transweb.cn: run and chain the AI apps already in the account (web PPT, visual charts, 3D figure modeling, 3D animation, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link."
-version: 1.4.2
+version: 1.4.3
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -402,6 +402,13 @@ python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f --p
 4. 再按用户这次的要求修改组件与提示词，然后写回同一个应用。
 
 返回里 `bootstrapped: true` 表示这一次走了「服务端还原」，`false` 表示用的是本地已有的一对文件。
+
+组件引用 JS 库的约束（生成与修订都强制）：
+
+- 需要第三方 JS 库（ECharts / Chart.js / mermaid / marked 等）时，**必须按需创建 `script` 标签加载**：`loadScript(src)` 里 `document.createElement("script")` + `async=false` + `data-lib` 查重 + `onload/onerror`，加载完成再用 `window.<库>` 初始化。
+- 禁止 `import` / `require` / 动态 `import()`，禁止在模板里写静态 `<script src>`，也禁止依赖外部 CSS/JS/图片 URL。
+- 加载失败必须 `catch` 并给界面降级提示（例如回退成表格/占位文案）。
+- 生成后脚本会自动校验：命中 `import ... from`、`require(`、`import(` 直接判为无效组件并报错。
 
 文件与版本规则：
 
