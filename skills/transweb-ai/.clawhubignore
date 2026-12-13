@@ -7,3 +7,4 @@ transweb-ppt.json
 transweb-ppt-last-deck.json
 cookies.txt
 dist/
+.transweb/
