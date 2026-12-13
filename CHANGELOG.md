@@ -1,5 +1,10 @@
 # Changelog
 
+## transweb-ai 1.4.4
+
+- Fix CI: argument validation in `app` now runs before config/key resolution, so `--pull` without `--app-id` reports `missing_id` and a missing requirement reports `bad_input` even when no API key is configured (previously both were masked by `missing_key`, failing the GitHub Actions unit tests on a clean runner).
+- No behaviour change for configured environments.
+
 ## transweb-ai 1.4.3
 
 - Generated components must load third-party JS libraries by creating a `<script>` tag on demand (`loadScript`: `createElement("script")`, `async=false`, `data-lib` de-dupe, `onload`/`onerror`), initialising only after load and degrading gracefully on failure.

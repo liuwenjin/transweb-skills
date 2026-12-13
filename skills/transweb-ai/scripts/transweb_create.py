@@ -44,7 +44,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.4.3"
+SKILL_VERSION = "1.4.4"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -2819,21 +2819,24 @@ def _emit_app_result(result: Dict[str, Any], args: argparse.Namespace) -> int:
 
 def cmd_app(args: argparse.Namespace) -> int:
     """生成 / 拉取 appCode.vue + appPrompt.md，并按 ID 创建 / 更新 AI 应用。"""
+    # 先校验参数，再解析配置：参数错误不应被「缺少 API Key」掩盖
+    app_id = str(getattr(args, "app_id", "") or "").strip()
+    pulling = bool(getattr(args, "pull", False))
+    if pulling and not app_id:
+        raise SkillError(
+            "拉取模式需要 --app-id。",
+            hint="用法：app --app-id <id> --pull --json",
+            code="missing_id",
+            exit_code=EXIT_CONFIG,
+        )
+    text = "" if pulling else _read_input_text(args, "需求描述")
     settings = resolve_settings(args)
     key = require_key(settings)
     base_url = settings["base_url"]
-    app_id = str(getattr(args, "app_id", "") or "").strip()
     out_dir = getattr(args, "out_dir", None)
     updating = bool(app_id)
 
-    if getattr(args, "pull", False):
-        if not app_id:
-            raise SkillError(
-                "拉取模式需要 --app-id。",
-                hint="用法：app --app-id <id> --pull --json",
-                code="missing_id",
-                exit_code=EXIT_CONFIG,
-            )
+    if pulling:
         record = fetch_app_record(base_url, key, app_id)
         if not record:
             raise SkillError(
@@ -2873,8 +2876,6 @@ def cmd_app(args: argparse.Namespace) -> int:
             },
             args,
         )
-
-    text = _read_input_text(args, "需求描述")
 
     tmpdir = tempfile.mkdtemp(prefix="transweb-app-")
     cookie_file = os.path.join(tmpdir, "cookies.txt")

@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.3", result.stdout)
+        self.assertIn("1.4.4", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.3", result.stdout)
+        self.assertIn("1.4.4", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
