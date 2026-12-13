@@ -1,5 +1,11 @@
 # Changelog
 
+## transweb-ai 1.4.2
+
+- New `app --pull`: with only an app id, fetch that app's `prompt` and component code, decode the wrapper document, and write `appCode.vue` + `appPrompt.md` under `<out-dir>/<id>/`. Read-only: no model calls, no upload, no `pptItem` write, `pointsCost: null`.
+- `--pull` reports `overwritten` when local files were replaced; `--input/--file/--stdin` is optional in this mode.
+- Fixed `app` output for every mode: it now prints JSON/text and exits 0 instead of returning a dict (previously printed a Python repr and exited 1).
+
 ## transweb-ai 1.4.1
 
 - Updating an app whose `<out-dir>/<appId>/` folder does not exist now restores it first: `getDocumentData` gives `prompt` + `document`, the wrapper document is fetched, `content[0].content.code` is decoded (JS `escape()` → `%XX` / `%uXXXX`, surrogate pairs included), and the pair is written under the id folder.

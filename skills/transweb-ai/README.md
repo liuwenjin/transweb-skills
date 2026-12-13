@@ -161,6 +161,9 @@ python3 scripts/transweb_ai.py app --input "把一段文字提炼成三张要点
 
 # 更新（带 --app-id）
 python3 scripts/transweb_ai.py app --app-id <appId> --input "每张卡片加一个 emoji" --json
+
+# 只拉取（不调模型、不改应用、不消耗积分）
+python3 scripts/transweb_ai.py app --app-id <appId> --pull --json
 ```
 
 文件会写到 `<out-dir>/<appId>/appCode.vue` 与 `appPrompt.md`（默认 `<cwd>/.transweb/apps`），每次覆盖、只保留一版；返回应用 URL 与两份文件的绝对路径。本地没有该 ID 目录时，会先从 `/user/getDocumentData` 取 `prompt` + `document`、解析文档里的组件代码，按 ID 建目录落盘后再按新要求更新。生成按 `static/bucket/publicApps/pptDocument/` 的 `appCode.vue` / `appPrompt.md` 范例，链路对应 `WebTool.cloneAppItem`。

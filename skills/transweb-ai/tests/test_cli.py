@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.1", result.stdout)
+        self.assertIn("1.4.2", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,12 +122,13 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.1", result.stdout)
+        self.assertIn("1.4.2", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--app-id", result.stdout)
+        self.assertIn("--pull", result.stdout)
         self.assertIn("--out-dir", result.stdout)
         self.assertIn("--publish", result.stdout)
 
@@ -195,6 +196,19 @@ class AppPairTests(unittest.TestCase):
         body = json.dumps({"content": [{"content": {"code": self.mod._js_escape(code)}}]})
         wrapper = "transweb_abc(" + body + ");"
         self.assertEqual(self.mod.parse_app_component(wrapper, "abc"), code)
+
+    def test_pull_requires_app_id(self):
+        result = run("app", "--pull", "--json")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["code"], "missing_id")
+
+    def test_app_requires_input_without_pull(self):
+        result = run("app", "--json")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["code"], "bad_input")
 
 
 if __name__ == "__main__":

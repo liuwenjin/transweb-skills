@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手（调用 + 创建）"
 display_name_en: "TransWeb AI Apps & Creator"
 description_zh: "一个技能覆盖两件事：调用 transweb.cn 账号里已有的 AI 应用（含网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏），以及把资料或需求做成新的 Agent / Skill 应用并返回链接。"
 description_en: "One skill for both sides of transweb.cn: run and chain the AI apps already in the account (web PPT, visual charts, 3D figure modeling, 3D animation, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link."
-version: 1.4.1
+version: 1.4.2
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -374,7 +374,17 @@ python3 scripts/transweb_ai.py app --input "把一段文字提炼成三张要点
 
 # 更新：带 --app-id，覆盖同一个应用的组件与提示词
 python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f   --input "三张卡片各加一个 emoji，标题不超过 12 字" --json
+
+# 只拉取：指定 ID，取回提示词与组件代码并落盘，不改应用、不调模型、不消耗积分
+python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f --pull --json
 ```
+
+`--pull` 是只读模式：
+
+- 只调 `getDocumentData` + 文档 GET，不写账号、不调用模型，`pointsCost: null`；
+- 文件仍按 `<out-dir>/<ID>/appCode.vue`、`appPrompt.md` 落盘（默认 `<cwd>/.transweb/apps`）；
+- 同名文件会被覆盖，返回 `overwritten: true/false` 说明是否覆盖了本地已有文件；
+- 公开应用若 `prompt` 可见也能拉；`prompt` 为空时用组件里的 `defaultTemplate` 兜底。
 
 工作方式（对应 `WebTool.cloneAppItem` / `doClone` 的“组件 + 提示词 → 应用”链路）：
 

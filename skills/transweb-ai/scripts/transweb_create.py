@@ -44,7 +44,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.4.1"
+SKILL_VERSION = "1.4.2"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -2755,14 +2755,87 @@ def fetch_app_record(
     return None
 
 
+def _emit_app_result(result: Dict[str, Any], args: argparse.Namespace) -> int:
+    if getattr(args, "json", False):
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    mode = result.get("mode")
+    if mode == "pull":
+        print(f"✅ 已拉取应用：{result.get('title') or result['id']}")
+    elif mode == "update":
+        print(f"✅ 已更新应用：{result.get('title') or result['id']}")
+    else:
+        print(f"✅ 已创建应用：{result.get('title') or result['id']}")
+    print(f"🔗 链接：{result['url']}")
+    print(f"📄 组件：{result['files']['component']}")
+    print(f"📄 提示词：{result['files']['prompt']}")
+    if result.get("bootstrapped"):
+        print("ℹ️  本地缺少该 ID 目录，已先从服务端还原组件与提示词")
+    if result.get("overwritten"):
+        print("ℹ️  已覆盖同名组件/提示词文件（只保留一个版本）")
+    if result.get("pointsCost") is not None:
+        print(f"⚡ 消耗：{result['pointsCost']} 积分")
+    return 0
+
+
 def cmd_app(args: argparse.Namespace) -> int:
-    """生成 appCode.vue + appPrompt.md，并按 ID 创建 / 更新 AI 应用。"""
-    text = _read_input_text(args, "需求描述")
+    """生成 / 拉取 appCode.vue + appPrompt.md，并按 ID 创建 / 更新 AI 应用。"""
     settings = resolve_settings(args)
     key = require_key(settings)
     base_url = settings["base_url"]
     app_id = str(getattr(args, "app_id", "") or "").strip()
+    out_dir = getattr(args, "out_dir", None)
     updating = bool(app_id)
+
+    if getattr(args, "pull", False):
+        if not app_id:
+            raise SkillError(
+                "拉取模式需要 --app-id。",
+                hint="用法：app --app-id <id> --pull --json",
+                code="missing_id",
+                exit_code=EXIT_CONFIG,
+            )
+        record = fetch_app_record(base_url, key, app_id)
+        if not record:
+            raise SkillError(
+                f"没有找到应用 {app_id}。",
+                hint="确认 ID 正确，且当前 API Key 有权读取该应用。",
+                code="not_found",
+                exit_code=EXIT_UPSTREAM,
+            )
+        local_paths = app_files(out_dir, app_id)
+        overwritten = local_paths["component"].exists() or local_paths["prompt"].exists()
+        if not args.quiet:
+            eprint(f"⏳ 正在拉取应用 {app_id} 的提示词与组件代码 ...")
+        restored = load_remote_app_pair(
+            base_url, key, app_id, record, out_dir, quiet=args.quiet
+        )
+        link = f"{base_url}/skill.html?id={app_id}"
+        return _emit_app_result(
+            {
+                "ok": True,
+                "mode": "pull",
+                "source": "server",
+                "id": app_id,
+                "url": link,
+                "link": link,
+                "title": str(record.get("title") or ""),
+                "description": str(record.get("description") or ""),
+                "files": {
+                    "component": str(restored["files"]["component"]),
+                    "prompt": str(restored["files"]["prompt"]),
+                    "directory": str(restored["files"]["dir"]),
+                },
+                "componentChars": len(str(restored["component"])),
+                "promptChars": len(str(restored["prompt"])),
+                "overwritten": overwritten,
+                "published": str(record.get("publishStatus")) == "true",
+                "pointsCost": None,
+            },
+            args,
+        )
+
+    text = _read_input_text(args, "需求描述")
 
     tmpdir = tempfile.mkdtemp(prefix="transweb-app-")
     cookie_file = os.path.join(tmpdir, "cookies.txt")
@@ -2918,25 +2991,28 @@ def cmd_app(args: argparse.Namespace) -> int:
             publish=publish_flag,
         )
         link = f"{base_url}/skill.html?id={document_id}"
-        return {
-            "ok": True,
-            "mode": "update" if updating else "create",
-            "bootstrapped": bootstrapped,
-            "link": link,
-            "url": link,
-            "id": document_id,
-            "title": title,
-            "description": description,
-            "files": {
-                "component": str(paths["component"]),
-                "prompt": str(paths["prompt"]),
-                "directory": str(paths["dir"]),
+        return _emit_app_result(
+            {
+                "ok": True,
+                "mode": "update" if updating else "create",
+                "bootstrapped": bootstrapped,
+                "link": link,
+                "url": link,
+                "id": document_id,
+                "title": title,
+                "description": description,
+                "files": {
+                    "component": str(paths["component"]),
+                    "prompt": str(paths["prompt"]),
+                    "directory": str(paths["dir"]),
+                },
+                "componentChars": len(component),
+                "promptChars": len(prompt),
+                "pointsCost": generated.get("pointsCost"),
+                "published": publish_flag,
             },
-            "componentChars": len(component),
-            "promptChars": len(prompt),
-            "pointsCost": generated.get("pointsCost"),
-            "published": publish_flag,
-        }
+            args,
+        )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -3934,11 +4010,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="按范例生成 appCode.vue + appPrompt.md，并据此创建/更新 AI 应用",
         parents=[common],
     )
-    app_source = p_app.add_mutually_exclusive_group(required=True)
-    app_source.add_argument("--input", help="需求描述")
-    app_source.add_argument("--file", help="需求文件")
+    app_source = p_app.add_mutually_exclusive_group(required=False)
+    app_source.add_argument("--input", help="需求描述（--pull 时可省略）")
+    app_source.add_argument("--file", help="需求文件（--pull 时可省略）")
     app_source.add_argument("--stdin", action="store_true", help="从 stdin 读取需求")
-    p_app.add_argument("--app-id", help="要更新的应用 ID；不传则新建")
+    p_app.add_argument(
+        "--pull",
+        action="store_true",
+        help="只拉取该 ID 的提示词与组件代码并落盘，不改应用、不调模型",
+    )
+    p_app.add_argument("--app-id", help="要更新/拉取的应用 ID；不传则新建")
     p_app.add_argument(
         "--out-dir",
         help="组件与提示词的输出根目录，文件落在 <out-dir>/<应用ID>/（默认 ./.transweb/apps）",

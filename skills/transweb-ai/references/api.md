@@ -584,6 +584,7 @@ GET /user/getDocumentData?table=pptItem&key=documentId&documentId=<id>
   - `GET <base><document>` 取 `transweb_<id>({...});`；
   - 取 `content[0].content.code`，按 JS `escape()` 规则还原（`%XX`、`%uXXXX`，含代理对）；
   - 写入 `<out-dir>/<id>/appCode.vue` 与 `appPrompt.md`，再按新要求修改并回写应用。
+- `--pull` 只做还原部分（`getDocumentData` + 文档 GET + 解析 + 落盘），不调用模型、不上传、不写 `pptItem`。
 - 组件约束：禁止 `:deep()` / `::v-deep` / `>>>` / `/deep/`；运行时 `WebTool.css2json` 只认普通选择器。
 
 ## 错误速查
