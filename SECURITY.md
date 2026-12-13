@@ -4,8 +4,7 @@
 
 | Skill | Supported |
 | --- | --- |
-| `transweb-ai` | 1.2.x |
-| `transweb-create` | 1.0.x |
+| `transweb-ai` | 1.3.x |
 
 ## Reporting a vulnerability
 
@@ -33,4 +32,4 @@ Include:
 
 ## Dependency and network behavior
 
-`transweb-ai` uses Python's standard library and, when available, the system `curl` binary for HTTP. `transweb-create` requires `curl` for code uploads. Both send requests only to the configured TransWeb base URL; `selftest` performs no network calls.
+`transweb-ai` uses Python's standard library and, when available, the system `curl` binary for HTTP. App creation additionally requires `curl` for code uploads. Both branches send requests only to the configured TransWeb base URL; `selftest` performs no network calls.

@@ -10,14 +10,13 @@ Thanks for helping improve TransWeb Skills.
 
 ## Development setup
 
-The skills use only the Python standard library. `curl` is optional for `transweb-ai` and required for `transweb-create` uploads.
+The skill uses only the Python standard library. `curl` is optional for calling apps and required for app-creation uploads.
 
 ```bash
 python3 --version
 python3 -m unittest discover -s skills/transweb-ai/tests -v
-python3 -m unittest discover -s skills/transweb-create/tests -v
 python3 skills/transweb-ai/scripts/transweb_ai.py selftest --json
-python3 skills/transweb-create/scripts/transweb_create.py selftest --json
+python3 skills/transweb-ai/scripts/transweb_create.py selftest --json
 ```
 
 No network or API key is needed for the tests above.
