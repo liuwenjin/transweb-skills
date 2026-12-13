@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手（调用 + 创建）"
 display_name_en: "TransWeb AI Apps & Creator"
 description_zh: "一个技能覆盖两件事：调用 transweb.cn 账号里已有的 AI 应用（含网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏），以及把资料或需求做成新的 Agent / Skill 应用并返回链接。"
 description_en: "One skill for both sides of transweb.cn: run and chain the AI apps already in the account (web PPT, visual charts, 3D figure modeling, 3D animation, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link."
-version: 1.4.0
+version: 1.4.1
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -384,6 +384,15 @@ python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f   -
 4. 上传文档 + `publishPptItem`：创建是写一条新记录，更新是用同一个 `documentId` 覆盖记录与文档；
 5. 返回应用 URL 与两份文件的绝对路径。
 
+本地没有这个 ID 的文件夹时（例如在另一台机器上更新），会自动先还原：
+
+1. `GET /user/getDocumentData?table=pptItem&key=documentId&documentId=<id>` 取 `prompt` 与 `document`；
+2. 拉取 `document` 路径下的 `transweb_<id>({...});` 包装文档，解出 `content[0].content.code`（JS `escape()` 过，按 `%XX`/`%uXXXX` 还原）得到组件代码；
+3. 用 ID 建目录，把 `appCode.vue` 与 `appPrompt.md` 落盘；
+4. 再按用户这次的要求修改组件与提示词，然后写回同一个应用。
+
+返回里 `bootstrapped: true` 表示这一次走了「服务端还原」，`false` 表示用的是本地已有的一对文件。
+
 文件与版本规则：
 
 - 文件夹名就是应用 ID，创建后不变；更新时仍写回同一个文件夹。
@@ -406,7 +415,8 @@ python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f   -
     "directory": "/abs/.transweb/apps/<id>"
   },
   "pointsCost": 41,
-  "published": false
+  "published": false,
+  "bootstrapped": false
 }
 ```
 

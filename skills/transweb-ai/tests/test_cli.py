@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.0", result.stdout)
+        self.assertIn("1.4.1", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.0", result.stdout)
+        self.assertIn("1.4.1", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
@@ -168,6 +168,33 @@ class AppPairTests(unittest.TestCase):
         out = self.mod._inject_default_template(code, "# Role\n测试")
         self.assertNotIn('defaultTemplate: ""', out)
         self.assertIn(urllib.parse.quote("# Role\n测试", safe=""), out)
+
+    def test_parse_component_from_wrapper(self):
+        wrapper = 'transweb_abc({"content":[{"content":{"code":"<template><div/></template>"}}]});'
+        code = self.mod.parse_app_component(wrapper, "abc")
+        self.assertEqual(code, "<template><div/></template>")
+
+    def test_prompt_from_component_decodes_default_template(self):
+        code = '<script>export default { data(){ return { defaultTemplate: "%23%20Role%0A%E6%B5%8B%E8%AF%95" } } }</script>'
+        self.assertEqual(self.mod.prompt_from_component(code), "# Role\n测试")
+
+    def test_inject_default_template_replaces_non_empty(self):
+        code = '<script>export default { data(){ return { defaultTemplate: "%E6%97%A7", accountData: {} } } }</script>'
+        out = self.mod._inject_default_template(code, "新提示词")
+        self.assertIn(urllib.parse.quote("新提示词", safe=""), out)
+        self.assertNotIn("%E6%97%A7", out)
+
+    def test_js_escape_round_trip(self):
+        text = "<template>中文 (括号) 😀</template>\n<script>export default {}</script>"
+        escaped = self.mod._js_escape(text)
+        self.assertNotIn(")", escaped)
+        self.assertEqual(self.mod._js_unescape(escaped), text)
+
+    def test_parse_component_decodes_escaped_code(self):
+        code = "<template><div>中文</div></template>"
+        body = json.dumps({"content": [{"content": {"code": self.mod._js_escape(code)}}]})
+        wrapper = "transweb_abc(" + body + ");"
+        self.assertEqual(self.mod.parse_app_component(wrapper, "abc"), code)
 
 
 if __name__ == "__main__":

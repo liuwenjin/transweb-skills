@@ -44,7 +44,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.4.0"
+SKILL_VERSION = "1.4.1"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -2444,16 +2444,230 @@ def _strip_deep_selectors(code: str) -> str:
 
 def _inject_default_template(code: str, prompt: str) -> str:
     encoded = urllib.parse.quote(prompt, safe="")
-    pattern = re.compile(r"defaultTemplate\s*:\s*(\"\"|'')")
+    pattern = re.compile(r"defaultTemplate\s*:\s*(\"[^\"]*\"|'[^']*')")
     replaced, count = pattern.subn('defaultTemplate: "' + encoded + '"', code, count=1)
     if not count:
         raise SkillError(
-            "appCode.vue 里没有找到 defaultTemplate: \"\"，无法写入提示词。",
-            hint="组件契约要求 data() 里保留 defaultTemplate: \"\" 占位。",
+            "appCode.vue 里没有找到 defaultTemplate 字段，无法写入提示词。",
+            hint="组件契约要求 data() 里保留 defaultTemplate: \"\"（更新时可以是旧值）。",
             code="invalid_component",
             exit_code=EXIT_OUTPUT,
         )
     return replaced
+
+
+APP_PROMPT_REVISE_SYSTEM = """你在修改一个已有 AI 应用的提示词 appPrompt.md。
+
+输入会给你：原提示词全文、用户的修改要求。请输出修改后的**完整提示词**（不是差异、不是说明）：
+- 保持原结构：# Role / # Objective / # JSON Output Enforcement / # JSON 数据结构 / # 内容规则 / # 输出示例 / # Constraints。
+- 只改与修改要求相关的部分，其余保持稳定，不要删掉 JSON 强约束与输出示例。
+- 只输出 Markdown 正文，第一行必须是 "# Role"，禁止代码围栏与解释。
+"""
+
+APP_COMPONENT_REVISE_SYSTEM = """你在修改一个已有应用的 Vue 单文件组件 appCode.vue。
+
+输入会给你：原组件全文、更新后的提示词、用户的修改要求。请输出修改后的**完整组件**（不是差异）：
+1. 只输出 Vue 2 选项式 SFC：<template> + <script> + <style>，不要 <script setup>，不要 import。
+2. <script> 必须是 export default { name, data: function () { return { defaultTemplate: "", accountData: {...} } } }。
+3. defaultTemplate 写成 defaultTemplate: ""（部署时由脚本写入新提示词）。
+4. accountData 必须与更新后的提示词里的 JSON 数据结构一致。
+5. 禁止 :deep()、::v-deep、>>>、/deep/；覆盖 Element Plus 子组件时直接写普通选择器。
+6. 禁止外部 CSS/JS/图片 URL，禁止代码围栏与解释文字。
+7. 保留原组件里仍然需要的交互与样式，只改需求涉及的部分。
+"""
+
+
+def fetch_bucket_text(
+    base_url: str, api_key: str, path: str, *, timeout: int = 60
+) -> str:
+    """带 API Key 读取 bucket 下的文档（返回原始文本）。"""
+    if not path:
+        raise SkillError("应用记录缺少 document 路径。", code="not_found", exit_code=EXIT_UPSTREAM)
+    url = base_url + path if path.startswith("/") else base_url + "/" + path
+    request = urllib.request.Request(
+        url,
+        headers={"Authorization": "Bearer " + api_key, "Accept": "text/plain,*/*"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        raise SkillError(
+            f"读取应用文档失败：HTTP {exc.code}",
+            hint="确认应用属于当前 API Key 的账号，且 document 路径可访问。",
+            code="document",
+            exit_code=EXIT_UPSTREAM,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise SkillError(
+            f"读取应用文档失败：{exc}",
+            code="network",
+            exit_code=EXIT_NETWORK,
+        )
+
+
+def _js_unescape(text: str) -> str:
+    """还原 _js_escape（JS escape()）写进文档的字符串。"""
+    out: List[str] = []
+    i = 0
+    while i < len(text):
+        if text.startswith("%u", i) and i + 6 <= len(text):
+            hex_text = text[i + 2 : i + 6]
+            if re.fullmatch(r"[0-9A-Fa-f]{4}", hex_text):
+                code = int(hex_text, 16)
+                if 0xD800 <= code <= 0xDBFF and text.startswith("%u", i + 6) and i + 12 <= len(text):
+                    low_text = text[i + 8 : i + 12]
+                    if re.fullmatch(r"[0-9A-Fa-f]{4}", low_text):
+                        low = int(low_text, 16)
+                        if 0xDC00 <= low <= 0xDFFF:
+                            out.append(chr(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)))
+                            i += 12
+                            continue
+                out.append(chr(code))
+                i += 6
+                continue
+        if text[i] == "%" and i + 3 <= len(text) and re.fullmatch(r"[0-9A-Fa-f]{2}", text[i + 1 : i + 3]):
+            out.append(chr(int(text[i + 1 : i + 3], 16)))
+            i += 3
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def parse_app_component(raw: str, app_id: str) -> str:
+    """从 transweb_<id>({...}); 包装里取出组件的 Vue SFC 代码。"""
+    text = (raw or "").strip()
+    start = text.find("(")
+    end = text.rfind(")")
+    if start == -1 or end <= start:
+        raise SkillError(
+            "应用文档不是 transweb_<id>({...}) 包装格式。",
+            hint="确认 document 路径指向应用代码文档（不是结果存档）。",
+            code="document",
+            exit_code=EXIT_UPSTREAM,
+        )
+    body = text[start + 1 : end]
+    try:
+        payload = json.loads(body)
+    except ValueError as exc:
+        raise SkillError(
+            f"应用文档 JSON 解析失败：{exc}",
+            code="document",
+            exit_code=EXIT_UPSTREAM,
+        )
+    content = payload.get("content")
+    code = ""
+    if isinstance(content, list) and content:
+        first = content[0]
+        if isinstance(first, dict):
+            inner = first.get("content")
+            if isinstance(inner, dict):
+                code = str(inner.get("code") or "")
+            elif isinstance(inner, str):
+                code = inner
+    elif isinstance(content, dict):
+        code = str(content.get("code") or "")
+    if not code.strip():
+        raise SkillError(
+            "应用文档里没有组件代码。",
+            hint=f"应用 {app_id} 的 document 可能不是 Vue 组件应用。",
+            code="document",
+            exit_code=EXIT_UPSTREAM,
+        )
+    return _js_unescape(code)
+
+
+def prompt_from_component(code: str) -> str:
+    """组件里 defaultTemplate 存的是 encodeURIComponent 后的提示词，作为兜底。"""
+    match = re.search(r'defaultTemplate\s*:\s*"([^"]*)"', code)
+    if not match:
+        return ""
+    try:
+        return urllib.parse.unquote(match.group(1))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def load_remote_app_pair(
+    base_url: str,
+    api_key: str,
+    app_id: str,
+    record: Dict[str, Any],
+    out_dir: Optional[str],
+    *,
+    quiet: bool = False,
+) -> Dict[str, Any]:
+    """按 ID 从服务端拉取 prompt 与 document，解析组件，落到 <out-dir>/<id>/。"""
+    prompt = str(record.get("prompt") or "").strip()
+    code = parse_app_component(
+        fetch_bucket_text(base_url, api_key, str(record.get("document") or "")),
+        app_id,
+    )
+    if not prompt:
+        prompt = prompt_from_component(code)
+    if not prompt:
+        raise SkillError(
+            "应用记录里既没有 prompt，组件里也没有 defaultTemplate。",
+            hint="这个应用可能不是本技能创建的，先手工提供提示词再更新。",
+            code="document",
+            exit_code=EXIT_UPSTREAM,
+        )
+    code = _strip_deep_selectors(_strip_code_fences(code))
+    paths = write_app_files(out_dir, app_id, code, prompt)
+    if not quiet:
+        eprint("   已从服务端还原组件与提示词：")
+        eprint(f"   📄 {paths['component']}")
+        eprint(f"   📄 {paths['prompt']}")
+    return {"prompt": prompt, "component": code, "files": paths}
+
+
+def revise_app_pair(
+    base_url: str,
+    api_key: str,
+    requirement: str,
+    base_prompt: str,
+    base_component: str,
+    *,
+    timeout: int = 360,
+) -> Dict[str, Any]:
+    """在已有组件 + 提示词的基础上按新要求修改。"""
+    prompt_context = (
+        "原提示词：\n"
+        + base_prompt
+        + "\n\n用户修改要求：\n"
+        + requirement
+    )
+    prompt_text, points1 = _gateway_complete(
+        base_url, api_key, APP_PROMPT_REVISE_SYSTEM, prompt_context, timeout=timeout
+    )
+    new_prompt = _strip_code_fences(prompt_text)
+    if len(new_prompt) < 200:
+        raise SkillError(
+            "修改后的提示词过短。",
+            hint="把修改要求写得更具体后重试。",
+            code="invalid_prompt",
+            exit_code=EXIT_OUTPUT,
+        )
+    component_context = (
+        "原组件（appCode.vue）：\n"
+        + base_component
+        + "\n\n更新后的提示词：\n"
+        + new_prompt[:6000]
+        + "\n\n用户修改要求：\n"
+        + requirement
+    )
+    code_text, points2 = _gateway_complete(
+        base_url, api_key, APP_COMPONENT_REVISE_SYSTEM, component_context, timeout=timeout
+    )
+    component = _strip_code_fences(code_text)
+    component = _strip_deep_selectors(component)
+    _validate_app_component(component)
+    points = sum(
+        value for value in (points1, points2) if isinstance(value, (int, float))
+    )
+    return {"prompt": new_prompt, "component": component, "pointsCost": points or None}
 
 
 def generate_app_pair(
@@ -2591,11 +2805,50 @@ def cmd_app(args: argparse.Namespace) -> int:
             base_url, key, folder_name, cookie_file, timeout=30
         ) or "TransWeb"
 
-        if not args.quiet:
-            eprint("⏳ 正在按范例生成 appPrompt.md ...")
-        generated = generate_app_pair(
-            base_url, key, text, timeout=settings["timeout"]
-        )
+        out_dir = getattr(args, "out_dir", None)
+        bootstrapped = False
+        base_pair: Optional[Dict[str, str]] = None
+        if updating:
+            local_paths = app_files(out_dir, app_id)
+            has_local = (
+                local_paths["component"].exists() and local_paths["prompt"].exists()
+            )
+            if has_local:
+                base_pair = {
+                    "component": local_paths["component"].read_text(encoding="utf-8"),
+                    "prompt": local_paths["prompt"].read_text(encoding="utf-8"),
+                }
+                if not args.quiet:
+                    eprint(f"⏳ 使用本地组件与提示词：{local_paths['dir']}")
+            else:
+                if not args.quiet:
+                    eprint("⏳ 本地没有该 ID 的组件/提示词，正在从服务端还原 ...")
+                restored = load_remote_app_pair(
+                    base_url, key, app_id, existing or {}, out_dir, quiet=args.quiet
+                )
+                base_pair = {
+                    "component": str(restored["component"]),
+                    "prompt": str(restored["prompt"]),
+                }
+                bootstrapped = True
+
+        if base_pair:
+            if not args.quiet:
+                eprint("⏳ 正在按新要求修改组件与提示词 ...")
+            generated = revise_app_pair(
+                base_url,
+                key,
+                text,
+                base_pair["prompt"],
+                base_pair["component"],
+                timeout=settings["timeout"],
+            )
+        else:
+            if not args.quiet:
+                eprint("⏳ 正在按范例生成 appPrompt.md ...")
+            generated = generate_app_pair(
+                base_url, key, text, timeout=settings["timeout"]
+            )
         component = str(generated["component"])
         prompt = str(generated["prompt"])
         component = _strip_deep_selectors(component)
@@ -2614,9 +2867,7 @@ def cmd_app(args: argparse.Namespace) -> int:
             description = text.strip()[:120]
 
         document_id = app_id if updating else uuid.uuid4().hex
-        paths = write_app_files(
-            getattr(args, "out_dir", None), document_id, component, prompt
-        )
+        paths = write_app_files(out_dir, document_id, component, prompt)
         if not args.quiet:
             eprint(f"   📄 {paths['component']}")
             eprint(f"   📄 {paths['prompt']}")
@@ -2670,6 +2921,7 @@ def cmd_app(args: argparse.Namespace) -> int:
         return {
             "ok": True,
             "mode": "update" if updating else "create",
+            "bootstrapped": bootstrapped,
             "link": link,
             "url": link,
             "id": document_id,

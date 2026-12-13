@@ -1,5 +1,11 @@
 # Changelog
 
+## transweb-ai 1.4.1
+
+- Updating an app whose `<out-dir>/<appId>/` folder does not exist now restores it first: `getDocumentData` gives `prompt` + `document`, the wrapper document is fetched, `content[0].content.code` is decoded (JS `escape()` → `%XX` / `%uXXXX`, surrogate pairs included), and the pair is written under the id folder.
+- The update then revises the restored pair by intent instead of regenerating from scratch, and reports `bootstrapped: true`.
+- Local pairs are still preferred when present (`bootstrapped: false`).
+
 ## transweb-ai 1.4.0
 
 - New `app` command: generate a paired `appPrompt.md` + `appCode.vue` (following the `pptDocument` examples), store them under `<out-dir>/<appId>/`, then create or update the app.

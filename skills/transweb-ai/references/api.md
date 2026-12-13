@@ -580,6 +580,10 @@ GET /user/getDocumentData?table=pptItem&key=documentId&documentId=<id>
 - 创建：应用 ID 由脚本生成（32 位 hex），`PUT /bucket/personal/<folder>/document/<id>` 后 `POST /user/publishPptItem`。
 - 更新：沿用同一个 `documentId`，覆盖同名文档与 `pptItem` 记录；`publishStatus` 默认沿用原值，`--publish` 才公开。
 - 更新前用 `GET /user/getDocumentData` 校验记录存在且 `folderName` 与当前 Key 一致。
+- 本地没有 `<out-dir>/<id>/` 时，用同一条记录里的 `prompt` 与 `document` 还原：
+  - `GET <base><document>` 取 `transweb_<id>({...});`；
+  - 取 `content[0].content.code`，按 JS `escape()` 规则还原（`%XX`、`%uXXXX`，含代理对）；
+  - 写入 `<out-dir>/<id>/appCode.vue` 与 `appPrompt.md`，再按新要求修改并回写应用。
 - 组件约束：禁止 `:deep()` / `::v-deep` / `>>>` / `/deep/`；运行时 `WebTool.css2json` 只认普通选择器。
 
 ## 错误速查
