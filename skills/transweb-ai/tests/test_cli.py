@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.5.0", result.stdout)
+        self.assertIn("1.6.0", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.5.0", result.stdout)
+        self.assertIn("1.6.0", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
@@ -268,6 +268,28 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--app-id", result.stdout)
         self.assertIn("--share", result.stdout)
+
+    def test_generate_help_has_record_id(self):
+        result = run("generate", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--record-id", result.stdout)
+
+    def test_build_modify_context(self):
+        ctx = self.mod.build_modify_context('{"a":1}', "把 a 改成 2")
+        self.assertIn('{"a":1}', ctx)
+        self.assertIn("把 a 改成 2", ctx)
+
+    def test_generate_record_id_format_checked_before_key(self):
+        result = run("generate", "--record-id", "not-an-object-id", "--input", "x", "--json")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["code"], "bad_input")
+
+    def test_generate_requires_app_or_record(self):
+        result = run("generate", "--input", "x", "--json")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["code"], "bad_input")
 
 
 if __name__ == "__main__":

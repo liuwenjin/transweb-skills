@@ -1,5 +1,11 @@
 # Changelog
 
+## transweb-ai 1.6.0
+
+- `generate --record-id <questionItemId>`: read the `questionData` record, take its `documentId` and current `result`, revise the content with that app's `prompt` (current result + requirement as context), and update the record's `result` in place via `/user/updateQuestionData` (same `_id`, `isShare` untouched, `versionId`/`_time` refreshed).
+- Only the record owner's key is allowed (non-owner gets `forbidden`); `--app-id` and `--record-id` are mutually exclusive sources.
+- Verified live on an existing record: title prefixes applied, `_id` unchanged, `record.html?id=` returns 200.
+
 ## transweb-ai 1.5.0
 
 - New `generate` command: generate content from an app's saved skill `prompt`, save it as the `result` field of a `questionData` record via `/user/putQuestionData` (same shape as the frontend `recordDataVersion`: `type:"uploadText"`, `documentId`, `baseId:"default"`, `isShare`, plus the gateway `recordId` so it merges with the generation record), and return the record id and `<base_url>/bucket/assets/html/record.html?id=<id>` link.

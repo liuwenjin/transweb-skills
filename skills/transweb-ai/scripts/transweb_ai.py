@@ -51,7 +51,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.5.0"
+SKILL_VERSION = "1.6.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -3241,13 +3241,76 @@ def cmd_ppt(args: argparse.Namespace) -> int:
     return 0
 
 
+def fetch_question_record(
+    base_url: str, api_key: str, record_id: str, *, timeout: int = 30
+) -> Optional[Dict[str, Any]]:
+    condition = json.dumps({"_id": record_id})
+    query = urllib.parse.urlencode(
+        {"table": "questionData", "condition": condition, "pageNo": 1, "pageSize": 1}
+    )
+    try:
+        status, payload = http_json(
+            base_url,
+            "/user/queryQuestionData?" + query,
+            api_key=api_key,
+            timeout=timeout,
+        )
+    except SkillError:
+        return None
+    if status >= 400 or payload.get("ret") not in (0, "0", None):
+        return None
+    rows = payload.get("data")
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+        return rows[0]
+    return None
+
+
+def update_question_result(
+    base_url: str, api_key: str, record_id: str, content: str, *, timeout: int = 60
+) -> str:
+    """按 _id 原地更新 questionData.result（对应 /user/updateQuestionData）。"""
+    status, payload = http_json(
+        base_url,
+        "/user/updateQuestionData",
+        api_key=api_key,
+        method="POST",
+        body={"id": record_id, "result": content},
+        timeout=timeout,
+    )
+    if status >= 400:
+        raise api_error(payload, status)
+    check_api(payload, status)
+    return record_id
+
+
+def build_modify_context(current_result: str, requirement: str) -> str:
+    return (
+        "下面是该作品当前的内容（可能是 JSON）：\n"
+        + current_result
+        + "\n\n请按用户要求修改它，并只输出修改后的完整内容（不要解释、不要代码围栏）：\n"
+        + requirement
+    )
+
+
 def cmd_generate(args: argparse.Namespace) -> int:
-    """用某个 AI Skill 的提示词生成内容，写入 questionData，并返回记录 ID 与访问链接。"""
+    """用某个 AI Skill 的提示词生成内容，写入 questionData，并返回记录 ID 与访问链接。
+
+    传 --record-id 时改为：按该记录 documentId 的提示词 + 用户要求，修改这条记录的 result。
+    """
     app_id = str(getattr(args, "app_id", "") or "").strip()
-    if not re.fullmatch(r"[0-9a-fA-F]{32}", app_id):
+    record_id_arg = str(getattr(args, "record_id", "") or "").strip()
+    if record_id_arg:
+        if not re.fullmatch(r"[0-9a-fA-F]{24}", record_id_arg):
+            raise SkillError(
+                f"作品记录 ID 格式不正确：{record_id_arg}",
+                hint="questionItem 的 _id 是 24 位十六进制字符串。",
+                code="bad_input",
+                exit_code=EXIT_CONFIG,
+            )
+    elif not re.fullmatch(r"[0-9a-fA-F]{32}", app_id):
         raise SkillError(
             f"应用 ID 格式不正确：{app_id}",
-            hint="transweb 应用 ID 是 32 位十六进制字符串。",
+            hint="transweb 应用 ID 是 32 位十六进制字符串；或用 --record-id <作品记录 _id> 修改已有记录。",
             code="bad_input",
             exit_code=EXIT_CONFIG,
         )
@@ -3256,6 +3319,35 @@ def cmd_generate(args: argparse.Namespace) -> int:
     key = require_key(settings)
     base_url = settings["base_url"]
     timeout = settings["timeout"]
+
+    target_record: Optional[Dict[str, Any]] = None
+    if record_id_arg:
+        target_record = fetch_question_record(base_url, key, record_id_arg)
+        if not target_record:
+            raise SkillError(
+                f"没有找到作品记录 {record_id_arg}。",
+                hint="确认 ID 正确，且当前 API Key 有权读取该记录。",
+                code="not_found",
+                exit_code=EXIT_UPSTREAM,
+            )
+        own_folder = fetch_own_folder(base_url, key)
+        record_folder = str(target_record.get("folderName") or "")
+        if own_folder and record_folder and own_folder != record_folder:
+            raise SkillError(
+                "当前 API Key 不是该记录的所有者，不能修改它的 result。",
+                hint=f"记录属于账号 {record_folder}，当前 Key 属于账号 {own_folder}。",
+                code="forbidden",
+                exit_code=EXIT_AUTH,
+            )
+        app_id = str(target_record.get("documentId") or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", app_id):
+            raise SkillError(
+                f"作品记录缺少有效的 documentId：{app_id}",
+                hint="该记录没有关联应用，无法按应用提示词修改。",
+                code="bad_input",
+                exit_code=EXIT_UPSTREAM,
+            )
+
     record = fetch_app_record(base_url, key, app_id)
     if not record:
         raise SkillError(
@@ -3282,9 +3374,17 @@ def cmd_generate(args: argparse.Namespace) -> int:
             exit_code=EXIT_UPSTREAM,
         )
     title = str(record.get("title") or "")
-    if not args.quiet:
-        eprint(f"⏳ 正在用「{title or app_id}」的提示词生成内容 ...")
-    body: Dict[str, Any] = {"documentId": app_id, "context": text}
+    if target_record is not None:
+        context = build_modify_context(
+            str(target_record.get("result") or ""), text
+        )
+        if not args.quiet:
+            eprint(f"⏳ 正在用「{title or app_id}」的提示词修改作品记录 {record_id_arg} ...")
+    else:
+        context = text
+        if not args.quiet:
+            eprint(f"⏳ 正在用「{title or app_id}」的提示词生成内容 ...")
+    body: Dict[str, Any] = {"documentId": app_id, "context": context}
     if settings["api_name"]:
         body["apiName"] = settings["api_name"]
     if settings["model"]:
@@ -3310,20 +3410,32 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
     record_hint = str(payload.get("recordId") or usage.get("recordId") or "")
-    if not args.quiet:
-        eprint(f"   ↳ 已生成 {len(content)} 字符，写入 questionData ...")
-    record_id = save_question_record(
-        base_url,
-        key,
-        app_id,
-        content,
-        record_id=record_hint,
-        share=bool(args.share),
-        timeout=60,
-    )
+    if target_record is not None:
+        if not args.quiet:
+            eprint(f"   ↳ 已生成 {len(content)} 字符，更新作品记录 ...")
+        record_id = update_question_result(
+            base_url, key, record_id_arg, content, timeout=60
+        )
+        shared = str(target_record.get("isShare")) == "true"
+        mode = "update"
+    else:
+        if not args.quiet:
+            eprint(f"   ↳ 已生成 {len(content)} 字符，写入 questionData ...")
+        record_id = save_question_record(
+            base_url,
+            key,
+            app_id,
+            content,
+            record_id=record_hint,
+            share=bool(args.share),
+            timeout=60,
+        )
+        shared = bool(args.share)
+        mode = "create"
     link = record_viewer_link(base_url, record_id)
     result = {
         "ok": True,
+        "mode": mode,
         "id": record_id,
         "recordId": record_id,
         "appId": app_id,
@@ -3334,19 +3446,22 @@ def cmd_generate(args: argparse.Namespace) -> int:
         "result": content,
         "resultChars": len(content),
         "pointsCost": usage.get("pointsCost"),
-        "shared": bool(args.share),
+        "shared": shared,
         "saved": "questionData",
     }
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
         return 0
-    print(f"✅ 已生成并保存记录：{title or app_id}")
+    if mode == "update":
+        print(f"✅ 已修改作品记录：{title or app_id}")
+    else:
+        print(f"✅ 已生成并保存记录：{title or app_id}")
     print(f"🆔 记录 ID：{record_id}")
     print(f"🔗 访问链接：{link}")
     if result.get("pointsCost") is not None:
         print(f"⚡ 消耗：{result['pointsCost']} 积分")
     print("📄 预览：" + content[:120].replace("\n", " "))
-    if not args.share:
+    if mode == "create" and not args.share:
         print("ℹ️  记录为私有：链接需登录本人查看；加 --share 可公开访问。")
     return 0
 
@@ -3836,7 +3951,11 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[common],
     )
     p_gen.add_argument(
-        "--app-id", required=True, help="要使用其提示词的应用 ID（32 位十六进制）"
+        "--app-id", help="要使用其提示词的应用 ID（32 位十六进制）"
+    )
+    p_gen.add_argument(
+        "--record-id",
+        help="作品记录 _id（questionItem id）：按该记录 documentId 的提示词修改它的 result",
     )
     gen_source = p_gen.add_mutually_exclusive_group(required=True)
     gen_source.add_argument("--input", help="输入内容")
