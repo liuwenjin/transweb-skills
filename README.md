@@ -12,7 +12,7 @@ This repository contains one installable skill, `transweb-ai`, and a beginner-fr
 
 | Skill | Version | What it does |
 | --- | --- | --- |
-| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.4.4` | One skill, three branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games); turn source material or a requirement into a new Agent / Skill app; or generate a paired `appCode.vue` + `appPrompt.md` (one version per app id) and create / update the app with it |
+| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.5.0` | One skill, three branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games); turn source material or a requirement into a new Agent / Skill app; or generate a paired `appCode.vue` + `appPrompt.md` (one version per app id) and create / update the app with it |
 
 `transweb-create` was merged into `transweb-ai` in 1.3.0: the skill decides by intent whether to **call** an existing app or **create** a new one. There is only one install and one API-key config.
 
@@ -142,6 +142,14 @@ python3 scripts/transweb_ai.py skill --input "turn three paragraphs into one con
 ```
 
 The create commands (`agent` / `skill` / `app`) are handled by `scripts/transweb_create.py` behind the same entry point, so one install covers them all.
+
+### Generate content and save a record
+
+```bash
+python3 scripts/transweb_ai.py generate --app-id <appId> --input "your input" --json
+```
+
+Uses the app's saved `prompt` to generate content, saves it as `result` in `questionData` (same payload as the frontend `recordDataVersion`, merged with the gateway `recordId`), and returns the record id plus `<base_url>/bucket/assets/html/record.html?id=<id>`. Records are private by default (`isShare:"false"`); add `--share` to make them public.
 
 ### Component + prompt pair
 

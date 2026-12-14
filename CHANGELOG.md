@@ -1,5 +1,12 @@
 # Changelog
 
+## transweb-ai 1.5.0
+
+- New `generate` command: generate content from an app's saved skill `prompt`, save it as the `result` field of a `questionData` record via `/user/putQuestionData` (same shape as the frontend `recordDataVersion`: `type:"uploadText"`, `documentId`, `baseId:"default"`, `isShare`, plus the gateway `recordId` so it merges with the generation record), and return the record id and `<base_url>/bucket/assets/html/record.html?id=<id>` link.
+- Records are private by default (`isShare:"false"`); `--share` publishes them.
+- Non-owner keys get a clear `forbidden` error because `getDocumentData` hides `prompt` from other accounts.
+- Verified live: generated a record, saved it, confirmed via `queryQuestionData`, and checked both private and shared access.
+
 ## transweb-ai 1.4.4
 
 - Fix CI: argument validation in `app` now runs before config/key resolution, so `--pull` without `--app-id` reports `missing_id` and a missing requirement reports `bad_input` even when no API key is configured (previously both were masked by `missing_key`, failing the GitHub Actions unit tests on a clean runner).

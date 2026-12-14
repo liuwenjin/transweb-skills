@@ -588,6 +588,32 @@ GET /user/getDocumentData?table=pptItem&key=documentId&documentId=<id>
 - 组件约束：禁止 `:deep()` / `::v-deep` / `>>>` / `/deep/`；运行时 `WebTool.css2json` 只认普通选择器。
 - 组件里引用第三方 JS 库必须在运行时按需创建 `script` 标签（`loadScript`：`createElement("script")`、`async=false`、`data-lib` 查重、`onload/onerror`），禁止 `import` / `require` / `import()`；生成后由脚本校验拦截。
 
+## 12. 用 skill 提示词生成内容并保存记录（generate）
+
+```http
+POST /gpt/aiGatewayRequest   {"documentId": "<应用ID>", "context": "<输入>"}
+```
+
+- 服务端用该应用的 `prompt` 作为 system prompt，输出在 `usage.result`；响应同时带 `recordId`（生成记录 `_id`，与 `usage.recordId` 相同）。
+- 保存记录（参考前端 `aigcPlugin.recordDataVersion`）：
+
+```http
+POST /user/putQuestionData
+{"questionItem": {
+  "type": "uploadText",
+  "result": "<生成内容>",
+  "documentId": "<应用ID>",
+  "baseId": "default",
+  "isShare": "false",
+  "recordId": "<网关返回的 recordId>"
+}}
+```
+
+- 服务端按 `recordId` 复用生成记录的 `_id`（upsert，只补 `result` / `versionId` / `isShare`），响应 `data[0]._id` 即记录 ID。
+- 访问链接：`<base_url>/bucket/assets/html/record.html?id=<记录ID>`；`record.html` 通过 `/user/queryQuestionData` 按 `_id` 读取，未登录只能看 `isShare:"true"` 的记录。
+- `--share` 把 `isShare` 设为 `"true"`；默认 `"false"`。
+- 仅应用发布者（`folderName` 相同）能从 `/user/getDocumentData` 读到 `prompt`，其他账号返回的 prompt 为空。
+
 ## 错误速查
 
 | 返回 | 含义 | 处理 |

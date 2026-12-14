@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手（调用 + 创建）"
 display_name_en: "TransWeb AI Apps & Creator"
 description_zh: "一个技能覆盖两件事：调用 transweb.cn 账号里已有的 AI 应用（含网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏），以及把资料或需求做成新的 Agent / Skill 应用并返回链接。"
 description_en: "One skill for both sides of transweb.cn: run and chain the AI apps already in the account (web PPT, visual charts, 3D figure modeling, 3D animation, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link."
-version: 1.4.4
+version: 1.5.0
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -75,6 +75,7 @@ metadata:
 | “根据这个需求生成一个 AI Skill” “创建一个技能并给我链接” “做一个能…的小应用” | 创建 Skill | `skill` |
 | “先做一个…再用它…” | 先创建后调用 | `skill`/`agent` 拿 `id` → `run --ids <id>` |
 | “按组件+提示词生成/更新应用” “更新这个应用（给 ID）” | 组件+提示词模式 | `app`（带 `--app-id` 即更新） |
+| “用这个 skill 的提示词生成内容” “把结果存成记录给我链接” | 调用（生成并保存） | `generate --app-id <id> --input "..."` |
 
 判定要点：
 
@@ -295,6 +296,20 @@ Skill 成功返回：
 
 Agent 成功返回字符串（`result` 即答案），并给出 `finalAppId` 与 `pointsCost`。失败时返回 `ok:false` + `code` + `completed`。
 
+### D. 用 skill 提示词生成内容并保存记录（`generate`）
+
+```bash
+python3 scripts/transweb_ai.py generate --app-id <应用ID> --input "输入内容" --json
+python3 scripts/transweb_ai.py generate --app-id <应用ID> --file input.md --share --json
+```
+
+- 用该应用已保存的 `prompt` 作为 system prompt 生成内容（`POST /gpt/aiGatewayRequest`，`documentId=<应用ID>`，`context=<输入>`）。
+- 生成内容作为 `result` 写入 `questionData`（`POST /user/putQuestionData`），口径与前端 `recordDataVersion` 一致：`type:"uploadText"`、`result`、`documentId`、`baseId:"default"`、`isShare`；带上网关返回的 `recordId`，与生成记录合并成同一条（不会产生重复记录）。
+- 返回记录 ID 与访问链接：`<base_url>/bucket/assets/html/record.html?id=<记录ID>`（`base_url` 跟随 `--base-url` / `config base`）。
+- 默认私有（`isShare:"false"`，链接需登录本人查看）；加 `--share` 公开（匿名可看）。
+- 只能读自己账号应用的 `prompt`：别人的应用 `getDocumentData` 不返回 prompt，会报 `forbidden` 并提示切换 Key。
+- 输出 JSON：`ok`、`id`/`recordId`、`appId`、`title`、`url`/`link`、`result`、`resultChars`、`pointsCost`、`shared`、`saved:"questionData"`。
+
 ## 创建分支
 
 创建和调用用的是同一个 API Key、同一份配置，只是产物不同：**应用**而不是**文档**。
@@ -487,6 +502,7 @@ python3 scripts/transweb_ai.py --version
 ## 安全与隐私
 
 - **默认私有**：调用生成的结果默认保持私有（不修改 `isShare`），只有显式 `--share` 才公开；创建的应用默认 `publishStatus=false`，只有显式 `--publish` 才进公开市场。
+- **generate 记录**：写入 `questionData` 时显式 `isShare:"false"`（默认私有）；`--share` 才设为公开，匿名可通过 `record.html?id=...` 查看。
 - **Key 不泄露**：技能包不包含任何默认 API Key，也不会读取其他技能的 Key；Key 只保存在本地 `0600` 配置或环境变量中。
 - **仅请求官方服务**：默认所有请求发往 `https://transweb.cn`。
 - 两条分支都会消耗账号积分：调用按次/按步累计，创建按生成步数累计。
@@ -524,7 +540,7 @@ python3 scripts/transweb_ai.py --version
 
 ## 资源
 
-- `scripts/transweb_ai.py`：**唯一入口**。调用分支 `list` / `run` / `ppt` / `demo`；创建分支 `agent` / `skill` / `app`（内部委托同目录 `transweb_create.py`）；共用 `configure` / `config` / `whoami` / `selftest`。HTTP 优先用系统 `curl`，无 curl 时回退 `urllib`。
+- `scripts/transweb_ai.py`：**唯一入口**。调用分支 `list` / `run` / `ppt` / `generate` / `demo`；创建分支 `agent` / `skill` / `app`（内部委托同目录 `transweb_create.py`）；共用 `configure` / `config` / `whoami` / `selftest`。HTTP 优先用系统 `curl`，无 curl 时回退 `urllib`。
 - `scripts/transweb_create.py`：创建实现（也可单独运行，参数与 `transweb_ai.py agent|skill` 一致）。
 - `references/api.md`：`getLoginedData`、`getPublishedList`、`aiGatewayRequest`、`queryQuestionData`、`setDocumentStatus`、`publishPptItem` 等接口字段说明。
 - `README.md`：安装与示例。

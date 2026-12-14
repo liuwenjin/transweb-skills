@@ -51,7 +51,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.4.4"
+SKILL_VERSION = "1.5.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -811,6 +811,110 @@ def fetch_document_type(
     except SkillError:
         return ""
     return ""
+
+
+def fetch_app_record(
+    base_url: str, api_key: str, app_id: str, *, timeout: int = 30
+) -> Optional[Dict[str, Any]]:
+    query = urllib.parse.urlencode(
+        {"table": TABLE, "key": "documentId", "documentId": app_id}
+    )
+    status, payload = http_json(
+        base_url, "/user/getDocumentData?" + query, api_key=api_key, timeout=timeout
+    )
+    if status >= 400 or payload.get("ret") not in (0, "0", None):
+        return None
+    rows = payload.get("data")
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+        return rows[0]
+    return None
+
+
+def fetch_own_folder(base_url: str, api_key: str, *, timeout: int = 30) -> str:
+    try:
+        status, payload = http_json(
+            base_url,
+            "/user/getLoginedData",
+            api_key=api_key,
+            method="POST",
+            body={"table": TABLE, "pageSize": 1, "pageNo": 1},
+            timeout=timeout,
+        )
+        if status >= 400 or payload.get("ret") not in (0, "0", None):
+            return ""
+        rows = payload.get("data")
+        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+            return str(rows[0].get("folderName") or "")
+    except SkillError:
+        return ""
+    return ""
+
+
+def record_viewer_link(base_url: str, record_id: str) -> str:
+    return (
+        str(base_url).rstrip("/")
+        + "/bucket/assets/html/record.html?id="
+        + urllib.parse.quote(str(record_id), safe="")
+    )
+
+
+def build_question_item(
+    app_id: str, content: str, *, record_id: str = "", share: bool = False
+) -> Dict[str, Any]:
+    item: Dict[str, Any] = {
+        "type": "uploadText",
+        "result": content,
+        "documentId": app_id,
+        "baseId": "default",
+        "isShare": "true" if share else "false",
+    }
+    if record_id:
+        item["recordId"] = record_id
+    return item
+
+
+def save_question_record(
+    base_url: str,
+    api_key: str,
+    app_id: str,
+    content: str,
+    *,
+    record_id: str = "",
+    share: bool = False,
+    timeout: int = 60,
+) -> str:
+    """参考前端 recordDataVersion，把生成内容作为 questionData.result 保存。"""
+    body = {
+        "questionItem": build_question_item(
+            app_id, content, record_id=record_id, share=share
+        )
+    }
+    status, payload = http_json(
+        base_url,
+        "/user/putQuestionData",
+        api_key=api_key,
+        method="POST",
+        body=body,
+        timeout=timeout,
+    )
+    check_api(payload, status)
+    rows = payload.get("data")
+    row: Optional[Dict[str, Any]] = None
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+        row = rows[0]
+    elif isinstance(rows, dict):
+        row = rows
+    saved_id = str((row or {}).get("_id") or "")
+    if not saved_id:
+        saved_id = record_id
+    if not saved_id:
+        raise SkillError(
+            "记录已提交，但响应里没有返回记录 ID。",
+            hint="查看 /user/putQuestionData 响应；或到历史记录里找刚生成的作品。",
+            code="invalid_output",
+            exit_code=EXIT_OUTPUT,
+        )
+    return saved_id
 
 
 def _query_question_rows(
@@ -3137,6 +3241,116 @@ def cmd_ppt(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_generate(args: argparse.Namespace) -> int:
+    """用某个 AI Skill 的提示词生成内容，写入 questionData，并返回记录 ID 与访问链接。"""
+    app_id = str(getattr(args, "app_id", "") or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", app_id):
+        raise SkillError(
+            f"应用 ID 格式不正确：{app_id}",
+            hint="transweb 应用 ID 是 32 位十六进制字符串。",
+            code="bad_input",
+            exit_code=EXIT_CONFIG,
+        )
+    text = _read_input_text(args, "输入内容")
+    settings = resolve_settings(args)
+    key = require_key(settings)
+    base_url = settings["base_url"]
+    timeout = settings["timeout"]
+    record = fetch_app_record(base_url, key, app_id)
+    if not record:
+        raise SkillError(
+            f"没有找到应用 {app_id}。",
+            hint="确认 ID 正确，且当前 API Key 有权读取该应用。",
+            code="not_found",
+            exit_code=EXIT_UPSTREAM,
+        )
+    prompt = str(record.get("prompt") or "").strip()
+    if not prompt:
+        record_folder = str(record.get("folderName") or "")
+        own_folder = fetch_own_folder(base_url, key)
+        if record_folder and own_folder and record_folder != own_folder:
+            raise SkillError(
+                "当前 API Key 不是该应用的发布者，getDocumentData 不会返回它的 prompt。",
+                hint=f"应用属于账号 {record_folder}，当前 Key 属于账号 {own_folder}；换用发布者的 Key（--config / --profile / --api-key）后再试。",
+                code="forbidden",
+                exit_code=EXIT_AUTH,
+            )
+        raise SkillError(
+            "该应用的提示词（prompt）为空，无法按提示词生成内容。",
+            hint="先用 app --app-id <id> --input \"...\" 为它生成/更新提示词。",
+            code="no_prompt",
+            exit_code=EXIT_UPSTREAM,
+        )
+    title = str(record.get("title") or "")
+    if not args.quiet:
+        eprint(f"⏳ 正在用「{title or app_id}」的提示词生成内容 ...")
+    body: Dict[str, Any] = {"documentId": app_id, "context": text}
+    if settings["api_name"]:
+        body["apiName"] = settings["api_name"]
+    if settings["model"]:
+        body["model"] = settings["model"]
+    status, payload = http_json(
+        base_url,
+        "/gpt/aiGatewayRequest",
+        api_key=key,
+        method="POST",
+        body=body,
+        timeout=timeout,
+    )
+    if status >= 400:
+        raise api_error(payload, status)
+    check_api(payload, status)
+    content = extract_generated_text(payload)
+    if not content.strip():
+        raise SkillError(
+            "接口返回成功，但内容为空。",
+            hint="可能是上游模型异常；重试一次。",
+            code="invalid_output",
+            exit_code=EXIT_OUTPUT,
+        )
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    record_hint = str(payload.get("recordId") or usage.get("recordId") or "")
+    if not args.quiet:
+        eprint(f"   ↳ 已生成 {len(content)} 字符，写入 questionData ...")
+    record_id = save_question_record(
+        base_url,
+        key,
+        app_id,
+        content,
+        record_id=record_hint,
+        share=bool(args.share),
+        timeout=60,
+    )
+    link = record_viewer_link(base_url, record_id)
+    result = {
+        "ok": True,
+        "id": record_id,
+        "recordId": record_id,
+        "appId": app_id,
+        "title": title,
+        "documentType": str(record.get("documentType") or "skill"),
+        "url": link,
+        "link": link,
+        "result": content,
+        "resultChars": len(content),
+        "pointsCost": usage.get("pointsCost"),
+        "shared": bool(args.share),
+        "saved": "questionData",
+    }
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    print(f"✅ 已生成并保存记录：{title or app_id}")
+    print(f"🆔 记录 ID：{record_id}")
+    print(f"🔗 访问链接：{link}")
+    if result.get("pointsCost") is not None:
+        print(f"⚡ 消耗：{result['pointsCost']} 积分")
+    print("📄 预览：" + content[:120].replace("\n", " "))
+    if not args.share:
+        print("ℹ️  记录为私有：链接需登录本人查看；加 --share 可公开访问。")
+    return 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     if getattr(args, "dry_run", False):
         return _print_preview(_offline_preview("run", args), args.json)
@@ -3616,6 +3830,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--json", action="store_true", help="输出 JSON")
     p_run.add_argument("--quiet", action="store_true", help="不输出进度")
 
+    p_gen = sub.add_parser(
+        "generate",
+        help="用某个 AI Skill 的提示词生成内容，写入 questionData 并返回记录链接",
+        parents=[common],
+    )
+    p_gen.add_argument(
+        "--app-id", required=True, help="要使用其提示词的应用 ID（32 位十六进制）"
+    )
+    gen_source = p_gen.add_mutually_exclusive_group(required=True)
+    gen_source.add_argument("--input", help="输入内容")
+    gen_source.add_argument("--file", help="从文件读取输入内容")
+    gen_source.add_argument("--stdin", action="store_true", help="从 stdin 读取输入内容")
+    p_gen.add_argument(
+        "--share",
+        action="store_true",
+        help="把记录设为公开可访问（默认私有，链接需登录本人查看）",
+    )
+    p_gen.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="生成超时")
+    p_gen.add_argument("--json", action="store_true", help="输出 JSON")
+    p_gen.add_argument("--quiet", action="store_true", help="不输出进度")
+
     return parser
 
 
@@ -3683,6 +3918,8 @@ def main(argv: Optional[list] = None) -> int:
             return cmd_ppt(args)
         if args.command == "run":
             return cmd_run(args)
+        if args.command == "generate":
+            return cmd_generate(args)
         parser.error("未知命令")
         return 1
     except SkillError as exc:

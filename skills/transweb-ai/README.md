@@ -130,6 +130,14 @@ python3 scripts/transweb_ai.py run \
 
 `run` 会先读 `documentType`：`agent` 返回字符串结果，`skill` 返回归档链接。`--chain-mode result|requirement|both` 控制下一步输入；每步都消耗积分；失败时已完成步骤保留在 `completed`。
 
+### 用 skill 提示词生成内容并保存记录
+
+```bash
+python3 scripts/transweb_ai.py generate --app-id <appId> --input "输入内容" --json
+```
+
+用该应用已保存的 prompt 生成内容，作为 `result` 写入 `questionData`（与前端 `recordDataVersion` 同口径，带网关 `recordId` 合并同一条记录），返回记录 ID 与 `<base_url>/bucket/assets/html/record.html?id=<id>` 链接。默认私有（`isShare:"false"`），`--share` 公开；非发布者 Key 会报 `forbidden`。
+
 ## 创建分支
 
 ### 资料 → Agent

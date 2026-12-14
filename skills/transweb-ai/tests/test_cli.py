@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.4", result.stdout)
+        self.assertIn("1.5.0", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.4.4", result.stdout)
+        self.assertIn("1.5.0", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
@@ -223,6 +223,51 @@ class AppPairTests(unittest.TestCase):
     def test_validate_allows_dynamic_script_loader(self):
         code = '<template><div/></template><script>export default { data: function(){ return { defaultTemplate: "", accountData: {} } }, methods: { loadScript: function(src){ var el = document.createElement("script"); el.src = src; document.head.appendChild(el); } } }</script>'
         self.mod._validate_app_component(code)
+
+
+class GenerateTests(unittest.TestCase):
+    """generate: 记录保存 payload 与 record.html 链接（不联网）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+
+        path = ROOT / "scripts" / "transweb_ai.py"
+        spec = importlib.util.spec_from_file_location("transweb_ai_mod", path)
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def test_record_viewer_link(self):
+        self.assertEqual(
+            self.mod.record_viewer_link("https://transweb.cn", "abc123"),
+            "https://transweb.cn/bucket/assets/html/record.html?id=abc123",
+        )
+        self.assertEqual(
+            self.mod.record_viewer_link("https://transweb.cn/", "abc123"),
+            "https://transweb.cn/bucket/assets/html/record.html?id=abc123",
+        )
+
+    def test_build_question_item_private(self):
+        item = self.mod.build_question_item(
+            "824995b8d94446a7811d45314246d39f", "结果内容", record_id="6b1fd926277410d337b29faf"
+        )
+        self.assertEqual(item["type"], "uploadText")
+        self.assertEqual(item["result"], "结果内容")
+        self.assertEqual(item["documentId"], "824995b8d94446a7811d45314246d39f")
+        self.assertEqual(item["isShare"], "false")
+        self.assertEqual(item["recordId"], "6b1fd926277410d337b29faf")
+        self.assertEqual(item["baseId"], "default")
+
+    def test_build_question_item_shared_without_record_id(self):
+        item = self.mod.build_question_item("a" * 32, "x", share=True)
+        self.assertEqual(item["isShare"], "true")
+        self.assertNotIn("recordId", item)
+
+    def test_generate_help(self):
+        result = run("generate", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--app-id", result.stdout)
+        self.assertIn("--share", result.stdout)
 
 
 if __name__ == "__main__":
