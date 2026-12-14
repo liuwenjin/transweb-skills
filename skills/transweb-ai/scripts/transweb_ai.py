@@ -51,7 +51,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.6.0"
+SKILL_VERSION = "1.7.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -859,13 +859,18 @@ def record_viewer_link(base_url: str, record_id: str) -> str:
 
 
 def build_question_item(
-    app_id: str, content: str, *, record_id: str = "", share: bool = False
+    app_id: str,
+    content: str,
+    *,
+    record_id: str = "",
+    share: bool = False,
+    base_id: str = "default",
 ) -> Dict[str, Any]:
     item: Dict[str, Any] = {
         "type": "uploadText",
         "result": content,
         "documentId": app_id,
-        "baseId": "default",
+        "baseId": base_id or "default",
         "isShare": "true" if share else "false",
     }
     if record_id:
@@ -881,12 +886,13 @@ def save_question_record(
     *,
     record_id: str = "",
     share: bool = False,
+    base_id: str = "default",
     timeout: int = 60,
 ) -> str:
     """参考前端 recordDataVersion，把生成内容作为 questionData.result 保存。"""
     body = {
         "questionItem": build_question_item(
-            app_id, content, record_id=record_id, share=share
+            app_id, content, record_id=record_id, share=share, base_id=base_id
         )
     }
     status, payload = http_json(
@@ -3283,6 +3289,37 @@ def update_question_result(
     return record_id
 
 
+def set_question_attribute(
+    base_url: str,
+    api_key: str,
+    record_id: str,
+    field: str,
+    value: str,
+    *,
+    timeout: int = 30,
+) -> bool:
+    try:
+        status, payload = http_json(
+            base_url,
+            "/user/setDocumentStatus",
+            api_key=api_key,
+            method="POST",
+            body={
+                "table": "questionData",
+                "cKey": "_id",
+                "_id": record_id,
+                "key": field,
+                "value": value,
+            },
+            timeout=timeout,
+        )
+        if status >= 400 or payload.get("ret") not in (0, "0", None):
+            return False
+    except SkillError:
+        return False
+    return True
+
+
 def build_modify_context(current_result: str, requirement: str) -> str:
     return (
         "下面是该作品当前的内容（可能是 JSON）：\n"
@@ -3299,6 +3336,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
     """
     app_id = str(getattr(args, "app_id", "") or "").strip()
     record_id_arg = str(getattr(args, "record_id", "") or "").strip()
+    new_version = bool(getattr(args, "new_version", False))
+    if new_version and not record_id_arg:
+        raise SkillError(
+            "--new-version 需要同时传 --record-id。",
+            hint="先生成记录：generate --app-id <id> --input ...；再基于记录出新版：generate --record-id <id> --new-version --input ...",
+            code="bad_input",
+            exit_code=EXIT_CONFIG,
+        )
     if record_id_arg:
         if not re.fullmatch(r"[0-9a-fA-F]{24}", record_id_arg):
             raise SkillError(
@@ -3410,7 +3455,27 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
     usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
     record_hint = str(payload.get("recordId") or usage.get("recordId") or "")
-    if target_record is not None:
+    base_id = ""
+    if target_record is not None and new_version:
+        base_id = str(
+            target_record.get("versionId") or target_record.get("_id") or ""
+        )
+        if not args.quiet:
+            eprint(f"   ↳ 已生成 {len(content)} 字符，另存为新版本（新记录） ...")
+        record_id = save_question_record(
+            base_url,
+            key,
+            app_id,
+            content,
+            record_id=record_hint,
+            share=bool(args.share),
+            base_id=base_id,
+            timeout=60,
+        )
+        set_question_attribute(base_url, key, record_id, "baseId", base_id)
+        shared = bool(args.share)
+        mode = "new-version"
+    elif target_record is not None:
         if not args.quiet:
             eprint(f"   ↳ 已生成 {len(content)} 字符，更新作品记录 ...")
         record_id = update_question_result(
@@ -3449,11 +3514,18 @@ def cmd_generate(args: argparse.Namespace) -> int:
         "shared": shared,
         "saved": "questionData",
     }
+    if mode in ("update", "new-version"):
+        result["sourceRecordId"] = record_id_arg
+    if base_id:
+        result["baseId"] = base_id
+        result["newRecord"] = mode == "new-version" and record_id != record_id_arg
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
         return 0
     if mode == "update":
         print(f"✅ 已修改作品记录：{title or app_id}")
+    elif mode == "new-version":
+        print(f"✅ 已基于记录 {record_id_arg} 生成新版本：{title or app_id}")
     else:
         print(f"✅ 已生成并保存记录：{title or app_id}")
     print(f"🆔 记录 ID：{record_id}")
@@ -3956,6 +4028,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument(
         "--record-id",
         help="作品记录 _id（questionItem id）：按该记录 documentId 的提示词修改它的 result",
+    )
+    p_gen.add_argument(
+        "--new-version",
+        action="store_true",
+        help="配合 --record-id：另存为新版本（新记录），不覆盖原记录",
     )
     gen_source = p_gen.add_mutually_exclusive_group(required=True)
     gen_source.add_argument("--input", help="输入内容")

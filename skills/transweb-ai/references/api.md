@@ -614,6 +614,7 @@ POST /user/putQuestionData
 - `--share` 把 `isShare` 设为 `"true"`；默认 `"false"`。
 - 仅应用发布者（`folderName` 相同）能从 `/user/getDocumentData` 读到 `prompt`，其他账号返回的 prompt 为空。
 - 修改已有记录（`--record-id`）：`GET /user/queryQuestionData?condition={"_id":"<记录ID>"}` 取 `documentId` 与 `result` → 用该应用 prompt 生成修改（`context` 含当前 `result` + 修改要求）→ `POST /user/updateQuestionData {"id":"<记录ID>","result":"<新内容>"}` 原地更新 `result` / `versionId` / `_time`，`_id` 与 `isShare` 不变。
+- 新版本（`--record-id ... --new-version`）：走 `POST /user/putQuestionData` 新建记录（带网关 `recordId` 合并生成记录，`baseId` = 原记录 `versionId`，`type:"uploadText"`，`documentId` 不变，`isShare` 由 `--share` 决定），原记录不动；可用 `setDocumentStatus` 兜底写 `baseId`。
 
 ## 错误速查
 

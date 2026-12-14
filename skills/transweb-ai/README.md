@@ -143,6 +143,11 @@ python3 scripts/transweb_ai.py generate --app-id <appId> --input "输入内容" 
 python3 scripts/transweb_ai.py generate --record-id <recordId> --input "把标题都加上本周前缀" --json
 ```
 
+```bash
+# 基于该记录生成新版本（新记录，不覆盖原记录）
+python3 scripts/transweb_ai.py generate --record-id <recordId> --new-version --input "把标题都加上本周前缀" --json
+```
+
 ## 创建分支
 
 ### 资料 → Agent

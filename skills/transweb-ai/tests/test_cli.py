@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.6.0", result.stdout)
+        self.assertIn("1.7.0", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.6.0", result.stdout)
+        self.assertIn("1.7.0", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
@@ -290,6 +290,23 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual(payload["code"], "bad_input")
+
+    def test_generate_help_has_new_version(self):
+        result = run("generate", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--new-version", result.stdout)
+
+    def test_new_version_requires_record_id(self):
+        result = run("generate", "--new-version", "--input", "x", "--json")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["code"], "bad_input")
+
+    def test_build_question_item_base_id(self):
+        item = self.mod.build_question_item("a" * 32, "x", base_id="4297869c147206596c8a2213e31c8afd")
+        self.assertEqual(item["baseId"], "4297869c147206596c8a2213e31c8afd")
+        default_item = self.mod.build_question_item("a" * 32, "x")
+        self.assertEqual(default_item["baseId"], "default")
 
 
 if __name__ == "__main__":

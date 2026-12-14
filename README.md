@@ -12,7 +12,7 @@ This repository contains one installable skill, `transweb-ai`, and a beginner-fr
 
 | Skill | Version | What it does |
 | --- | --- | --- |
-| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.6.0` | One skill, three branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games); turn source material or a requirement into a new Agent / Skill app; or generate a paired `appCode.vue` + `appPrompt.md` (one version per app id) and create / update the app with it |
+| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.7.0` | One skill, three branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games); turn source material or a requirement into a new Agent / Skill app; or generate a paired `appCode.vue` + `appPrompt.md` (one version per app id) and create / update the app with it |
 
 `transweb-create` was merged into `transweb-ai` in 1.3.0: the skill decides by intent whether to **call** an existing app or **create** a new one. There is only one install and one API-key config.
 
@@ -158,6 +158,14 @@ python3 scripts/transweb_ai.py generate --record-id <questionItemId> --input "ad
 ```
 
 The record is updated in place (same `_id`, `isShare` unchanged; `versionId` / `_time` refreshed) through `/user/updateQuestionData`.
+
+To keep the source record untouched and create a new version instead:
+
+```bash
+python3 scripts/transweb_ai.py generate --record-id <questionItemId> --new-version --input "..." --json
+```
+
+The new record gets a new `_id`, the same `documentId`, `baseId` = the source record's `versionId`, and defaults to private (`--share` to publish).
 
 
 ### Component + prompt pair

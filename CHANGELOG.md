@@ -1,5 +1,10 @@
 # Changelog
 
+## transweb-ai 1.7.0
+
+- `generate --record-id ... --new-version`: revise a record's content with its app's `prompt`, but save the result as a new `questionData` record instead of overwriting the source. The new record keeps `documentId`, gets a new `_id`, links `baseId` = source `versionId`, and defaults to private (`--share` to publish). The source record's `result` is unchanged.
+- Verified live: source stayed at 467 chars (no new text), new record 485 chars with the requested change, `baseId` matched the source `versionId`, `record.html?id=<newId>` returned 200.
+
 ## transweb-ai 1.6.0
 
 - `generate --record-id <questionItemId>`: read the `questionData` record, take its `documentId` and current `result`, revise the content with that app's `prompt` (current result + requirement as context), and update the record's `result` in place via `/user/updateQuestionData` (same `_id`, `isShare` untouched, `versionId`/`_time` refreshed).
