@@ -1,5 +1,13 @@
 # Changelog
 
+## transweb-ai 1.8.0
+
+- `app` component generation now assembles `appCode.vue` from `<base_url>/transweb/template/appTemplate.vue`: the generated page component is embedded as a data URL in `currentAppItem.task.template`, with `title` / `introduce` / `icon` / `inputPlaceholder` / `exampleList` / `defaultTemplate` (prompt) / `query.documentId` bound in. Prompt generation keeps the `pptDocument` example structure.
+- Revision extracts the embedded page component from a template-assembled `appCode.vue` and only sends that to the model, then reassembles — no 80KB template in the prompt.
+- Fixed the `transweb/template/` paths for `agentTemplate.vue` / `appTemplate.vue` (old `/transweb/*.vue` URLs 404).
+- Markdown fence stripping now removes fence lines anywhere in the output.
+- Verified live: create produced a 109KB template-based `appCode.vue` (wizard shell + embedded page + encoded prompt), pull round-trip matched, inner page JS passed `node --check`.
+
 ## transweb-ai 1.7.0
 
 - `generate --record-id ... --new-version`: revise a record's content with its app's `prompt`, but save the result as a new `questionData` record instead of overwriting the source. The new record keeps `documentId`, gets a new `_id`, links `baseId` = source `versionId`, and defaults to private (`--share` to publish). The source record's `result` is unchanged.

@@ -38,7 +38,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         result = run("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.7.0", result.stdout)
+        self.assertIn("1.8.0", result.stdout)
 
     def test_help_lists_demo(self):
         result = run("--help")
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1.7.0", result.stdout)
+        self.assertIn("1.8.0", result.stdout)
 
     def test_app_help_via_unified_entry(self):
         result = run("app", "--help")
@@ -224,6 +224,65 @@ class AppPairTests(unittest.TestCase):
         code = '<template><div/></template><script>export default { data: function(){ return { defaultTemplate: "", accountData: {} } }, methods: { loadScript: function(src){ var el = document.createElement("script"); el.src = src; document.head.appendChild(el); } } }</script>'
         self.mod._validate_app_component(code)
 
+
+    def test_build_app_component_embeds_template(self):
+        template = (
+            "<template>\n"
+            "  <div class=\"wizard-input-panel\">{{ title }} {{ content }}</div>\n"
+            "</template>\n"
+            "<script>\n"
+            "export default {\n"
+            "  data: function () {\n"
+            "    return {\n"
+            "      exampleList: [\n"
+            "        { name: \"a\", description: \"b\" },\n"
+            "      ],\n"
+            "      inputPlaceholder: \"...\",\n"
+            "      query: {\n"
+            "        documentId: \"7d866c16505b8c1f60e731835fa287e8\",\n"
+            "      },\n"
+            "      defaultTemplate: \"\",\n"
+            "      title: \"...\",\n"
+            "      introduce: \"...\",\n"
+            "      icon: \"...\",\n"
+            "    };\n"
+            "  },\n"
+            "};\n"
+            "</script>\n"
+        )
+        custom = "<template><div>{{ accountData.title }}</div></template>"
+        code = self.mod.build_app_component(
+            template,
+            custom,
+            document_id="a" * 32,
+            title="测试应用",
+            introduce="一句话介绍",
+            prompt="# Role\n测试",
+            icon="🧩",
+        )
+        self.assertIn("wizard-input-panel", code)
+        self.assertIn("data:text/plain;charset=utf-8;base64,", code)
+        self.assertIn(urllib.parse.quote("# Role\n测试", safe=""), code)
+        self.assertNotIn("7d866c16505b8c1f60e731835fa287e8", code)
+        self.assertEqual(self.mod.extract_embedded_component(code), custom)
+        self.assertEqual(self.mod.extract_embedded_component(custom), "")
+
+    def test_build_app_component_uses_doc_id(self):
+        template = (
+            "<template><div>{{ content }}</div></template>\n<script>\n"
+            "export default { data: function () { return {\n"
+            "  exampleList: [\n    { name: \"a\", description: \"b\" },\n  ],\n"
+            "  inputPlaceholder: \"...\",\n"
+            "  query: {\n    documentId: \"7d866c16505b8c1f60e731835fa287e8\",\n  },\n"
+            "  defaultTemplate: \"\",\n  title: \"...\",\n  introduce: \"...\",\n  icon: \"...\",\n"
+            "}; } };\n</script>\n"
+        )
+        code = self.mod.build_app_component(
+            template, "<template><div/></template>", document_id="b" * 32,
+            title="t", introduce="i", prompt="# Role\nx",
+        )
+        self.assertIn("b" * 32, code)
+        self.assertNotIn("7d866c16505b8c1f60e731835fa287e8", code)
 
 class GenerateTests(unittest.TestCase):
     """generate: 记录保存 payload 与 record.html 链接（不联网）。"""

@@ -12,7 +12,7 @@ This repository contains one installable skill, `transweb-ai`, and a beginner-fr
 
 | Skill | Version | What it does |
 | --- | --- | --- |
-| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.7.0` | One skill, three branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games); turn source material or a requirement into a new Agent / Skill app; or generate a paired `appCode.vue` + `appPrompt.md` (one version per app id) and create / update the app with it |
+| [`transweb-ai`](skills/transweb-ai/SKILL.md) | `1.8.0` | One skill, three branches: browse / run / chain the AI apps in a transweb.cn account (web PPT, charts, 3D, mini-games); turn source material or a requirement into a new Agent / Skill app; or generate a paired `appCode.vue` + `appPrompt.md` (one version per app id) and create / update the app with it |
 
 `transweb-create` was merged into `transweb-ai` in 1.3.0: the skill decides by intent whether to **call** an existing app or **create** a new one. There is only one install and one API-key config.
 
@@ -175,7 +175,7 @@ python3 scripts/transweb_ai.py app --input "turn a paragraph into three highligh
 python3 scripts/transweb_ai.py app --app-id <appId> --input "add an emoji per card" --json
 ```
 
-`app` generates `appPrompt.md` and `appCode.vue` following the `pptDocument` examples, stores them in `<out-dir>/<appId>/` (one version, overwritten on update), then creates or updates the app and returns the URL plus both file paths. New apps are **private by default** (`publishStatus=false`). Add `--publish` only when global visibility is intended.
+`app` generates `appPrompt.md` and `appCode.vue` following the `pptDocument` examples, stores them in `<out-dir>/<appId>/` (one version, overwritten on update), then creates or updates the app and returns the URL plus both file paths. The final `appCode.vue` is assembled from `<base_url>/transweb/template/appTemplate.vue`: the generated page component is embedded as a data URL in `currentAppItem.task.template`, with `defaultTemplate` holding the prompt. New apps are **private by default** (`publishStatus=false`). Add `--publish` only when global visibility is intended.
 
 ## Documentation
 

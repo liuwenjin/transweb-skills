@@ -6,7 +6,7 @@ display_name: "TransWeb 应用助手（调用 + 创建）"
 display_name_en: "TransWeb AI Apps & Creator"
 description_zh: "一个技能覆盖两件事：调用 transweb.cn 账号里已有的 AI 应用（含网页版 PPT、可视化图表、3D 手办建模、3D 动画、小游戏），以及把资料或需求做成新的 Agent / Skill 应用并返回链接。"
 description_en: "One skill for both sides of transweb.cn: run and chain the AI apps already in the account (web PPT, visual charts, 3D figure modeling, 3D animation, mini-games), or turn source material / a requirement into a new Agent / Skill app and return its link."
-version: 1.7.0
+version: 1.8.0
 author: "TransWeb"
 examples_zh:
   - "用 transweb 帮我做一份季度汇报 PPT"
@@ -427,7 +427,8 @@ python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f --p
 工作方式（对应 `WebTool.cloneAppItem` / `doClone` 的“组件 + 提示词 → 应用”链路）：
 
 1. 先按 `static/bucket/publicApps/pptDocument/appPrompt.md` 的结构生成 `appPrompt.md`（Role / Objective / JSON 强约束 / 数据结构 / 内容规则 / 输出示例 / Constraints）；
-2. 再按 `appCode.vue` 的组件契约生成 Vue SFC（`<template>` + `export default{data(){defaultTemplate, accountData}}` + `<style>`），并把提示词写进 `defaultTemplate`；
+2. 生成内嵌页面组件（Vue SFC：`<template>` + `export default{data(){defaultTemplate, accountData}}` + `<style>`，按 `appCode.vue` 契约）；
+2.1 拉取 **`<base_url>/transweb/template/appTemplate.vue`**（输入面板 / 流式生成 / 历史 / 导出外壳），把页面组件以 data URL 写入 `currentAppItem.task.template`，并填好 title / introduce / icon / inputPlaceholder / defaultTemplate（提示词）/ documentId，得到最终 `appCode.vue`；生成结果必须基于该模板结构；
 3. 把这一对文件落到 **以应用 ID 命名的文件夹**：`<out-dir>/<应用ID>/appCode.vue`、`appPrompt.md`（默认 `<cwd>/.transweb/apps`，可用 `--out-dir` 改）；
 4. 上传文档 + `publishPptItem`：创建是写一条新记录，更新是用同一个 `documentId` 覆盖记录与文档；
 5. 返回应用 URL 与两份文件的绝对路径。
@@ -440,6 +441,12 @@ python3 scripts/transweb_ai.py app --app-id 824995b8d94446a7811d45314246d39f --p
 4. 再按用户这次的要求修改组件与提示词，然后写回同一个应用。
 
 返回里 `bootstrapped: true` 表示这一次走了「服务端还原」，`false` 表示用的是本地已有的一对文件。
+
+组件生成约束：
+
+- 最终 `appCode.vue` 必须基于 `<base_url>/transweb/template/appTemplate.vue` 的代码结构装配（模板取不到时直接报 `template` 错误，不会退回裸组件）；
+- 修订已有应用时只把内嵌页面组件送进模型（不把 80KB 模板整份塞给模型），改完再装配回模板；
+- 从服务端拉取（`--pull` / 缺目录更新还原）得到的是装配后的完整 `appCode.vue`，与本地一致。
 
 组件引用 JS 库的约束（生成与修订都强制）：
 

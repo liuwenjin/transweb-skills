@@ -184,7 +184,7 @@ python3 scripts/transweb_ai.py app --app-id <appId> --input "每张卡片加一�
 python3 scripts/transweb_ai.py app --app-id <appId> --pull --json
 ```
 
-第三方 JS 库（ECharts 等）只允许在运行时按需创建 `<script>` 标签加载（`loadScript` + `onload`），禁止 `import`/`require`；生成后会校验拦截。文件会写到 `<out-dir>/<appId>/appCode.vue` 与 `appPrompt.md`（默认 `<cwd>/.transweb/apps`），每次覆盖、只保留一版；返回应用 URL 与两份文件的绝对路径。本地没有该 ID 目录时，会先从 `/user/getDocumentData` 取 `prompt` + `document`、解析文档里的组件代码，按 ID 建目录落盘后再按新要求更新。生成按 `static/bucket/publicApps/pptDocument/` 的 `appCode.vue` / `appPrompt.md` 范例，链路对应 `WebTool.cloneAppItem`。
+第三方 JS 库（ECharts 等）只允许在运行时按需创建 `<script>` 标签加载（`loadScript` + `onload`），禁止 `import`/`require`；生成后会校验拦截。文件会写到 `<out-dir>/<appId>/appCode.vue` 与 `appPrompt.md`（默认 `<cwd>/.transweb/apps`），每次覆盖、只保留一版；返回应用 URL 与两份文件的绝对路径。本地没有该 ID 目录时，会先从 `/user/getDocumentData` 取 `prompt` + `document`、解析文档里的组件代码，按 ID 建目录落盘后再按新要求更新。生成按 `static/bucket/publicApps/pptDocument/` 的 `appCode.vue` / `appPrompt.md` 范例，链路对应 `WebTool.cloneAppItem`。最终 `appCode.vue` 基于 `<base_url>/transweb/template/appTemplate.vue` 结构装配：页面组件以 data URL 写入 `currentAppItem.task.template`，外壳（输入面板 / 流式生成 / 历史 / 导出）由模板提供。
 
 ### 创建选项
 

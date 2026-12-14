@@ -44,7 +44,7 @@ TABLE = "pptItem"
 PPT_APP_ID = "76f7de9504bad022a8978e9fe084df0f"
 DEFAULT_PROFILE = "default"
 SKILL_NAME = "transweb-ai"
-SKILL_VERSION = "1.7.0"
+SKILL_VERSION = "1.8.0"
 KNOWLEDGE_APP = "a973392a7f997cf42cf5b9a760e7fb3f"
 CHARACTER_APP = "12a7e2f81834ac69c7bda11219570c26"
 DEFAULT_AI_NAME = "深度求索"
@@ -1963,11 +1963,73 @@ def _build_skill_code(
     if not (ok_title and ok_intro and ok_icon and ok_prompt and ok_query and count):
         raise SkillError(
             "Skill 模板结构不匹配，无法写入页面或数据字段。",
-            hint="模板可能已更新；请检查 /transweb/appTemplate.vue。",
+            hint="模板可能已更新；请检查 /transweb/template/appTemplate.vue。",
             code="template",
             exit_code=EXIT_UPSTREAM,
         )
     return code
+
+
+APP_TEMPLATE_PATHS = (
+    "/transweb/template/appTemplate.vue",
+    "/transweb/appTemplate.vue",
+)
+
+
+def fetch_app_template(base_url: str, *, timeout: int = 60) -> str:
+    """获取 appTemplate.vue：组件代码要基于它的结构生成。"""
+    for path in APP_TEMPLATE_PATHS:
+        try:
+            text = http_text(base_url + path, timeout=timeout)
+        except SkillError:
+            continue
+        if "<template" in text and "export default" in text and "defaultTemplate" in text:
+            return text
+    raise SkillError(
+        "无法获取 appTemplate.vue 模板。",
+        hint=f"确认 {base_url}/transweb/template/appTemplate.vue 可访问。",
+        code="template",
+        exit_code=EXIT_UPSTREAM,
+    )
+
+
+def extract_embedded_component(component: str) -> str:
+    """从 appTemplate 装配后的组件里取出内嵌页面（data URL）。取不到返回空串。"""
+    match = re.search(
+        r"data:text/plain;charset=utf-8;base64,([A-Za-z0-9+/=]+)", component or ""
+    )
+    if not match:
+        return ""
+    try:
+        return base64.b64decode(match.group(1)).decode("utf-8")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def build_app_component(
+    template: str,
+    custom_code: str,
+    *,
+    document_id: str,
+    title: str,
+    introduce: str,
+    prompt: str,
+    icon: str = "🧩",
+    input_text: str = "请输入你的需求…",
+    input_examples: Optional[List[Any]] = None,
+) -> str:
+    """把页面组件 + 提示词装配进 appTemplate.vue 结构，得到最终 appCode.vue。"""
+    generated = {
+        "customCode": custom_code,
+        "title": title,
+        "introduce": introduce,
+        "icon": icon or "🧩",
+        "prompt": prompt,
+        "input": input_text,
+        "inputExamples": input_examples or [],
+    }
+    code = _build_skill_code(template, generated, document_id)
+    return _strip_deep_selectors(code).strip()
 
 
 def publish_created_item(
@@ -2103,7 +2165,7 @@ def _create_record(
                 generated["title"] = args.title
             if args.description:
                 generated["description"] = args.description
-            template_url = base_url + "/transweb/agentTemplate.vue"
+            template_url = base_url + "/transweb/template/agentTemplate.vue"
             template = http_text(template_url, timeout=60)
             doc_id = uuid.uuid4().hex
             code, _ = _replace_once(
@@ -2153,7 +2215,7 @@ def _create_record(
             if args.description:
                 generated["description"] = args.description
                 generated["introduce"] = args.description
-            template_url = base_url + "/transweb/appTemplate.vue"
+            template_url = base_url + "/transweb/template/appTemplate.vue"
             template = http_text(template_url, timeout=60)
             doc_id = uuid.uuid4().hex
             code = _build_skill_code(template, generated, doc_id)
@@ -2316,7 +2378,9 @@ APP_PROMPT_SYSTEM = """你是一名 AI 应用提示词架构师。用户会给�
 - 内容必须具体到可以直接执行，禁止"根据实际情况调整"这类空话。
 """
 
-APP_COMPONENT_CONTRACT = """你要生成一个可直接部署到 transweb.cn 的 Vue 单文件组件 appCode.vue。
+APP_COMPONENT_CONTRACT = """你要生成一个可直接部署到 transweb.cn 的 Vue 单文件组件（页面组件）。
+
+说明：最终 appCode.vue 由平台 appTemplate.vue（输入面板 / 流式生成 / 历史 / 导出等外壳）装配：你的组件会作为内嵌页面被渲染，并通过 accountData 拿到生成结果。所以你只需专注「渲染 accountData 的结果页面」。
 
 组件契约（必须严格遵守）：
 1. 只输出一个 Vue 2 选项式 SFC：<template> + <script> + <style>，不要 <script setup>，不要 import。
@@ -2405,6 +2469,10 @@ def _strip_code_fences(text: str) -> str:
     if value.startswith("```"):
         value = re.sub(r"^```[A-Za-z0-9_-]*\s*\n", "", value)
         value = re.sub(r"\n```\s*$", "", value)
+    # 模型偶尔在正文中间再包一层围栏：删掉所有围栏行
+    value = "\n".join(
+        line for line in value.splitlines() if not re.match(r"^\s*```", line)
+    )
     return value.strip()
 
 
@@ -2502,7 +2570,7 @@ APP_PROMPT_REVISE_SYSTEM = """你在修改一个已有 AI 应用的提示词 app
 - 只输出 Markdown 正文，第一行必须是 "# Role"，禁止代码围栏与解释。
 """
 
-APP_COMPONENT_REVISE_SYSTEM = """你在修改一个已有应用的 Vue 单文件组件 appCode.vue。
+APP_COMPONENT_REVISE_SYSTEM = """你在修改一个已有应用内嵌的页面组件（appTemplate.vue 外壳里的结果页面）。
 
 输入会给你：原组件全文、更新后的提示词、用户的修改要求。请输出修改后的**完整组件**（不是差异）：
 1. 只输出 Vue 2 选项式 SFC：<template> + <script> + <style>，不要 <script setup>，不要 import。
@@ -2670,8 +2738,20 @@ def revise_app_pair(
     base_component: str,
     *,
     timeout: int = 360,
+    template: str = "",
+    document_id: str = "",
+    title: str = "",
+    introduce: str = "",
+    icon: str = "🧩",
+    input_text: str = "请输入你的需求…",
+    input_examples: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
-    """在已有组件 + 提示词的基础上按新要求修改。"""
+    """在已有组件 + 提示词的基础上按新要求修改。
+
+    base_component 若是 appTemplate.vue 装配过的代码，只把内嵌页面送进模型修订，
+    修订完再装配回模板，避免把 80KB 模板整份塞给模型。
+    """
+    base_component = extract_embedded_component(base_component) or base_component
     prompt_context = (
         "原提示词：\n"
         + base_prompt
@@ -2706,7 +2786,25 @@ def revise_app_pair(
     points = sum(
         value for value in (points1, points2) if isinstance(value, (int, float))
     )
-    return {"prompt": new_prompt, "component": component, "pointsCost": points or None}
+    result: Dict[str, Any] = {
+        "prompt": new_prompt,
+        "component": component,
+        "customCode": component,
+        "pointsCost": points or None,
+    }
+    if template and document_id:
+        result["component"] = build_app_component(
+            template,
+            component,
+            document_id=document_id,
+            title=title or "AI 应用",
+            introduce=introduce or "",
+            prompt=new_prompt,
+            icon=icon,
+            input_text=input_text,
+            input_examples=input_examples,
+        )
+    return result
 
 
 def generate_app_pair(
@@ -2715,8 +2813,15 @@ def generate_app_pair(
     requirement: str,
     *,
     timeout: int = 360,
+    template: str = "",
+    document_id: str = "",
+    title: str = "",
+    introduce: str = "",
+    icon: str = "🧩",
+    input_text: str = "请输入你的需求…",
+    input_examples: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
-    """按 pptDocument 范例生成 appPrompt.md 与 appCode.vue。"""
+    """生成 appPrompt.md 与页面组件，并基于 appTemplate.vue 结构装配成 appCode.vue。"""
     prompt_text, points1 = _gateway_complete(
         base_url, api_key, APP_PROMPT_SYSTEM, requirement, timeout=timeout
     )
@@ -2743,11 +2848,25 @@ def generate_app_pair(
     points = sum(
         value for value in (points1, points2) if isinstance(value, (int, float))
     )
-    return {
+    result: Dict[str, Any] = {
         "prompt": prompt_md,
         "component": component,
+        "customCode": component,
         "pointsCost": points or None,
     }
+    if template and document_id:
+        result["component"] = build_app_component(
+            template,
+            component,
+            document_id=document_id,
+            title=title or "AI 应用",
+            introduce=introduce or "",
+            prompt=prompt_md,
+            icon=icon,
+            input_text=input_text,
+            input_examples=input_examples,
+        )
+    return result
 
 
 def app_out_dir(out_dir: Optional[str]) -> Path:
@@ -2919,6 +3038,21 @@ def cmd_app(args: argparse.Namespace) -> int:
         ) or "TransWeb"
 
         out_dir = getattr(args, "out_dir", None)
+        title = str(args.title or "").strip()
+        if not title:
+            title = str((existing or {}).get("title") or "").strip()
+        if not title:
+            first_line = text.strip().splitlines()[0] if text.strip() else ""
+            title = (first_line or "AI 应用")[:30]
+        description = str(args.description or "").strip()
+        if not description:
+            description = str((existing or {}).get("description") or "").strip()
+        if not description:
+            description = text.strip()[:120]
+        document_id = app_id if updating else uuid.uuid4().hex
+        if not args.quiet:
+            eprint("⏳ 正在获取 appTemplate.vue ...")
+        app_template = fetch_app_template(base_url)
         bootstrapped = False
         base_pair: Optional[Dict[str, str]] = None
         if updating:
@@ -2955,31 +3089,28 @@ def cmd_app(args: argparse.Namespace) -> int:
                 base_pair["prompt"],
                 base_pair["component"],
                 timeout=settings["timeout"],
+                template=app_template,
+                document_id=document_id,
+                title=title,
+                introduce=description,
             )
         else:
             if not args.quiet:
                 eprint("⏳ 正在按范例生成 appPrompt.md ...")
             generated = generate_app_pair(
-                base_url, key, text, timeout=settings["timeout"]
+                base_url,
+                key,
+                text,
+                timeout=settings["timeout"],
+                template=app_template,
+                document_id=document_id,
+                title=title,
+                introduce=description,
             )
         component = str(generated["component"])
         prompt = str(generated["prompt"])
         component = _strip_deep_selectors(component)
-        component = _inject_default_template(component, prompt)
-
-        title = str(args.title or "").strip()
-        if not title:
-            title = str((existing or {}).get("title") or "").strip()
-        if not title:
-            first_line = text.strip().splitlines()[0] if text.strip() else ""
-            title = (first_line or "AI 应用")[:30]
-        description = str(args.description or "").strip()
-        if not description:
-            description = str((existing or {}).get("description") or "").strip()
-        if not description:
-            description = text.strip()[:120]
-
-        document_id = app_id if updating else uuid.uuid4().hex
+        _validate_app_component(component)
         paths = write_app_files(out_dir, document_id, component, prompt)
         if not args.quiet:
             eprint(f"   📄 {paths['component']}")
